@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Activity,
-  ShieldCheck,
-  Volume2,
-  Radio,
-  Sparkles,
   ArrowRight,
-  X,
-  Download,
-  Copy,
   Check,
+  Copy,
+  Download,
+  Radio,
+  ShieldCheck,
+  Sparkles,
   Trash2,
+  Volume2,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/services/api";
@@ -21,11 +21,11 @@ import type { ProcessingStage } from "@/types/meeting";
 function stageLabel(stage: ProcessingStage): string {
   switch (stage) {
     case "stt":
-      return "Transcribing speech...";
+      return "Transcribing...";
     case "translating":
-      return "Translating with Gemini...";
+      return "Translating...";
     case "synthesizing":
-      return "Generating AI voice...";
+      return "Generating voice...";
     case "listening":
       return "Listening...";
     default:
@@ -54,23 +54,9 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const handleSummarize = async () => {
-    if (!meeting || transcripts.length === 0) return;
-    setSummarizing(true);
-    setSummaryError(null);
-    try {
-      const payload = transcripts.map((t) => ({
-        speaker: t.speakerName,
-        text: t.text,
-      }));
-      const res = await api.summarizeMeeting(meeting.meeting_code, payload);
-      setSummary(res.summary);
-    } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : "Could not generate AI summary.");
-    } finally {
-      setSummarizing(false);
-    }
-  };
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [transcripts.length]);
 
   const formatTranscriptText = () =>
     transcripts
@@ -103,29 +89,42 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
     URL.revokeObjectURL(url);
   };
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [transcripts.length]);
+  const handleSummarize = async () => {
+    if (!meeting || transcripts.length === 0) return;
+    setSummarizing(true);
+    setSummaryError(null);
+    try {
+      const payload = transcripts.map((t) => ({ speaker: t.speakerName, text: t.text }));
+      const res = await api.summarizeMeeting(meeting.meeting_code, payload);
+      setSummary(res.summary);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : "Could not generate AI summary.");
+    } finally {
+      setSummarizing(false);
+    }
+  };
 
   return (
-    <aside className="flex h-full w-full flex-col rounded-xl border border-border bg-card shadow-sm lg:w-96 lg:shrink-0">
+    <aside className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl shadow-black/10 lg:w-[372px] lg:shrink-0">
       {/* Header */}
-      <div className="border-b border-border p-3.5 sm:p-4">
+      <div className="border-b border-border/80 bg-card/90 p-3.5 sm:p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold">Live Translation</h2>
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+              <Sparkles className="h-3.5 w-3.5" />
+            </div>
+            <h2 className="font-display text-sm font-bold tracking-tight">Live Translation</h2>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant={wsConnected ? "success" : "warning"} className="whitespace-nowrap">
-              <Radio className="h-3 w-3" />
-              {wsConnected ? "AI Connected" : "Reconnecting"}
+          <div className="flex items-center gap-1.5">
+            <Badge variant={wsConnected ? "success" : "warning"} className="whitespace-nowrap text-[10px]">
+              <Radio className="h-2.5 w-2.5" />
+              {wsConnected ? "Live" : "Reconnecting"}
             </Badge>
             {onClose && (
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-md p-1 text-muted-foreground hover:bg-secondary hover:text-foreground lg:hidden"
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground lg:hidden"
                 aria-label="Close translation panel"
               >
                 <X className="h-4 w-4" />
@@ -134,31 +133,33 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between rounded-lg bg-secondary/60 px-3 py-2 text-xs">
-          <span className="font-medium text-muted-foreground">Direction</span>
-          <span className="flex items-center gap-1.5 font-semibold">
+        {/* Direction pill */}
+        <div className="mt-3 flex items-center justify-between rounded-xl border border-border/70 bg-secondary/50 px-3 py-2 text-xs">
+          <span className="font-medium text-muted-foreground">Active route</span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
             {languageLabel(inputLanguage)}
             <ArrowRight className="h-3 w-3 text-primary" />
-            {languageLabel(outputLanguage)}
+            <span className="text-primary">{languageLabel(outputLanguage)}</span>
           </span>
         </div>
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {/* Status micro-bar */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1 text-emerald-500">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Raw mic blocked
+            <ShieldCheck className="h-3 w-3" />
+            Mic private
           </span>
-          <span>•</span>
+          <span className="text-border">•</span>
           <span className="inline-flex items-center gap-1">
-            <Activity className="h-3.5 w-3.5 text-primary" />
+            <Activity className="h-3 w-3 text-primary" />
             {stageLabel(processingStage)}
           </span>
           {isPlayingTranslatedAudio && (
             <>
-              <span>•</span>
-              <span className="inline-flex items-center gap-1 text-primary">
-                <Volume2 className="h-3.5 w-3.5" />
-                Playing AI voice
+              <span className="text-border">•</span>
+              <span className="inline-flex items-center gap-1 font-medium text-primary">
+                <Volume2 className="h-3 w-3 animate-pulse" />
+                Speaking
               </span>
             </>
           )}
@@ -166,14 +167,15 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
       </div>
 
       {/* Transcript stream */}
-      <div className="flex-1 space-y-3 overflow-y-auto p-4">
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 sm:p-4">
         {transcripts.length === 0 ? (
-          <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-lg border border-dashed border-border p-6 text-center">
-            <Sparkles className="mb-2 h-6 w-6 text-muted-foreground/60" />
-            <p className="text-sm font-medium">No speech translated yet</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Start speaking. Your recognized text appears privately here, and only the AI-translated
-              voice is sent to the other participant.
+          <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed border-border p-6 text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary">
+              <Sparkles className="h-5 w-5 text-muted-foreground/70" />
+            </div>
+            <p className="font-display text-sm font-semibold">Ready to translate</p>
+            <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+              Speak naturally. Your recognized text stays private here while only AI-translated speech is heard remotely.
             </p>
           </div>
         ) : (
@@ -184,13 +186,15 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
                 key={entry.id}
                 className={
                   isLocal
-                    ? "rounded-lg border border-border bg-secondary/40 p-3"
-                    : "rounded-lg border border-primary/25 bg-primary/10 p-3"
+                    ? "rounded-xl border border-border/80 bg-secondary/45 p-3"
+                    : "rounded-xl border border-primary/25 bg-primary/10 p-3"
                 }
               >
-                <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                  <span className="font-semibold text-foreground">{entry.speakerName}</span>
-                  <span>
+                <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                  <span className={`font-semibold ${isLocal ? "text-foreground" : "text-primary"}`}>
+                    {entry.speakerName}
+                  </span>
+                  <span className="font-mono">
                     {new Date(entry.timestamp).toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",
@@ -198,14 +202,16 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
                     })}
                   </span>
                 </div>
-                <p className="text-sm leading-relaxed">{entry.text}</p>
-                <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
+                <p className="text-[13px] leading-relaxed text-foreground">{entry.text}</p>
+                <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
                   <span>
                     {languageLabel(entry.sourceLanguage)} → {languageLabel(entry.targetLanguage)}
-                    {entry.ttsProvider ? ` • ${entry.ttsProvider}` : ""}
+                    {entry.ttsProvider ? ` · ${entry.ttsProvider}` : ""}
                   </span>
                   {entry.latency && (
-                    <span className="font-mono">{Math.round(entry.latency.total_ms)} ms</span>
+                    <span className="rounded bg-background/70 px-1.5 py-0.5 font-mono">
+                      {Math.round(entry.latency.total_ms)}ms
+                    </span>
                   )}
                 </div>
               </div>
@@ -215,11 +221,11 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
         <div ref={bottomRef} />
       </div>
 
-      {/* AI Summary card */}
+      {/* AI Summary Drawer Card */}
       {(summary || summaryError) && (
         <div className="border-t border-primary/25 bg-primary/5 px-4 py-3 text-xs">
-          <div className="mb-1 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1 font-semibold text-primary">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 font-display font-bold text-primary">
               <Sparkles className="h-3.5 w-3.5" />
               AI Meeting Summary
             </span>
@@ -229,7 +235,7 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
                 setSummary(null);
                 setSummaryError(null);
               }}
-              className="text-muted-foreground hover:text-foreground"
+              className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -244,20 +250,20 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
         </div>
       )}
 
-      {/* Latency Footer + Export Controls */}
-      <div className="border-t border-border bg-secondary/30 px-4 py-2.5 text-[11px]">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-muted-foreground">AI voice speed</span>
-          <div className="flex items-center gap-1">
+      {/* Bottom Controls + Latency */}
+      <div className="border-t border-border/80 bg-secondary/25 px-3.5 py-3 text-[11px] sm:px-4">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="font-medium text-muted-foreground">AI voice speed</span>
+          <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
             {[0.8, 1.0, 1.25].map((rate) => (
               <button
                 key={rate}
                 type="button"
                 onClick={() => setPlaybackRate(rate)}
-                className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${
+                className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold transition-all ${
                   playbackRate === rate
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border bg-background text-muted-foreground hover:bg-secondary"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {rate}x
@@ -266,23 +272,23 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleSummarize}
               disabled={transcripts.length === 0 || summarizing}
-              className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
-              title="Generate AI meeting summary via Gemini"
+              className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+              title="Generate AI summary via Gemini"
             >
               <Sparkles className="h-3 w-3" />
-              {summarizing ? "Summarizing..." : "AI Summary"}
+              {summarizing ? "Thinking..." : "Summary"}
             </button>
             <button
               type="button"
               onClick={handleCopyTranscript}
               disabled={transcripts.length === 0}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium hover:bg-secondary disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:bg-secondary disabled:opacity-40"
               title="Copy transcript"
             >
               {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
@@ -292,37 +298,44 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
               type="button"
               onClick={handleDownloadTranscript}
               disabled={transcripts.length === 0}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium hover:bg-secondary disabled:opacity-40"
-              title="Download transcript as .txt"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:bg-secondary disabled:opacity-40"
+              title="Download transcript (.txt)"
             >
               <Download className="h-3 w-3" />
               Export
             </button>
           </div>
+
           <button
             type="button"
             onClick={clearTranscripts}
             disabled={transcripts.length === 0}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
-            title="Clear local transcript"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+            title="Clear transcript"
           >
-            <Trash2 className="h-3 w-3" />
-            Clear
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
 
         {latestLatency && (
-          <div className="mt-2 border-t border-border/60 pt-2">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span>Last end-to-end latency</span>
-              <span className="font-mono font-semibold text-foreground">
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-center font-mono text-[10px]">
+            <div>
+              <span className="block text-[9px] text-muted-foreground">STT</span>
+              <span className="font-semibold">{Math.round(latestLatency.stt_ms)}ms</span>
+            </div>
+            <div>
+              <span className="block text-[9px] text-muted-foreground">LLM</span>
+              <span className="font-semibold">{Math.round(latestLatency.translation_ms)}ms</span>
+            </div>
+            <div>
+              <span className="block text-[9px] text-muted-foreground">TTS</span>
+              <span className="font-semibold">{Math.round(latestLatency.tts_ms)}ms</span>
+            </div>
+            <div>
+              <span className="block text-[9px] text-primary">Total</span>
+              <span className="font-bold text-primary">
                 {(latestLatency.total_ms / 1000).toFixed(2)}s
               </span>
-            </div>
-            <div className="mt-1 grid grid-cols-3 gap-2 font-mono text-[10px] text-muted-foreground">
-              <span>STT: {Math.round(latestLatency.stt_ms)}ms</span>
-              <span>LLM: {Math.round(latestLatency.translation_ms)}ms</span>
-              <span>TTS: {Math.round(latestLatency.tts_ms)}ms</span>
             </div>
           </div>
         )}

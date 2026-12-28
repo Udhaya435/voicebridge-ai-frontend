@@ -1,16 +1,22 @@
 import { Languages } from "lucide-react";
 import { cn } from "@/utils/meeting";
 
-export function Logo({ className }: { className?: string }) {
+export function Logo({ className, compact = false }: { className?: string; compact?: boolean }) {
   return (
-    <div className={cn("flex items-center gap-2.5", className)}>
-      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-        <Languages className="h-5 w-5" />
+    <div className={cn("flex items-center gap-2.5 select-none", className)}>
+      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent text-white shadow-sm ring-1 ring-white/15">
+        <Languages className="h-[18px] w-[18px]" />
       </div>
-      <div className="leading-tight">
-        <span className="text-base font-bold tracking-tight">VoiceBridge</span>
-        <span className="ml-1 text-xs font-semibold text-primary">AI</span>
-      </div>
+      {!compact && (
+        <div className="flex items-baseline gap-1 leading-none">
+          <span className="font-display text-[17px] font-bold tracking-tight text-foreground">
+            VoiceBridge
+          </span>
+          <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+            AI
+          </span>
+        </div>
+      )}
     </div>
   );
 }

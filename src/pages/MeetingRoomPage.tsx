@@ -39,6 +39,20 @@ import { useTranslationAudio } from "@/hooks/useTranslationAudio";
 import { formatDuration, languageLabel } from "@/utils/meeting";
 import type { LiveKitTokenResponse, SupportedLanguage } from "@/types/meeting";
 
+const DIRECTION_OPTIONS = [
+  { value: "tanglish->en", label: "Tanglish → English" },
+  { value: "ta->en", label: "Tamil → English" },
+  { value: "hi->en", label: "Hindi → English" },
+  { value: "te->en", label: "Telugu → English" },
+  { value: "ml->en", label: "Malayalam → English" },
+  { value: "kn->en", label: "Kannada → English" },
+  { value: "en->ta", label: "English → Tamil" },
+  { value: "en->hi", label: "English → Hindi" },
+  { value: "en->te", label: "English → Telugu" },
+  { value: "en->ml", label: "English → Malayalam" },
+  { value: "en->kn", label: "English → Kannada" },
+] as const;
+
 function MeetingVideoStage() {
   const { captionsEnabled, transcripts } = useMeetingStore();
   const tracks = useTracks(
@@ -60,38 +74,35 @@ function MeetingVideoStage() {
     transcripts.length > 0 ? transcripts[transcripts.length - 1] : null;
 
   return (
-    <div className="relative flex-1 overflow-hidden rounded-2xl border border-border bg-secondary/40">
+    <div className="relative flex-1 overflow-hidden rounded-2xl border border-border bg-secondary/40 shadow-inner">
       {/* Remote participant / screen share */}
       {primaryRemote && primaryRemote.publication?.track ? (
-        <VideoTrack
-          trackRef={primaryRemote}
-          className="h-full w-full object-cover"
-        />
+        <VideoTrack trackRef={primaryRemote} className="h-full w-full object-cover" />
       ) : (
-        <div className="flex h-full min-h-[320px] flex-col items-center justify-center p-6 text-center text-muted-foreground">
-          <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-            <Camera className="h-7 w-7 opacity-60" />
+        <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-6 text-center">
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-card shadow-sm">
+            <Camera className="h-7 w-7 text-muted-foreground/70" />
           </div>
-          <p className="text-sm font-medium text-foreground">Waiting for the other participant</p>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-            Share the meeting link. Their video will appear here and you will hear only their
+          <p className="font-display text-base font-bold">Waiting for the other participant</p>
+          <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            Share the meeting link above. Their HD video appears here and you will hear only their
             AI-translated voice.
           </p>
         </div>
       )}
 
       {primaryRemote && (
-        <div className="absolute bottom-4 left-4 rounded-lg bg-background/80 px-3 py-1.5 text-xs font-medium backdrop-blur">
+        <div className="absolute left-3 top-3 rounded-lg border border-white/10 bg-black/60 px-3 py-1 text-xs font-medium text-white backdrop-blur-md sm:left-4 sm:top-4">
           {primaryRemote.participant.name || primaryRemote.participant.identity}
-          {primaryRemote.source === Track.Source.ScreenShare ? " (Screen)" : ""}
+          {primaryRemote.source === Track.Source.ScreenShare ? " · Screen" : ""}
         </div>
       )}
 
       {/* Live Subtitles Overlay */}
       {captionsEnabled && latestCaption && (
-        <div className="pointer-events-none absolute inset-x-4 bottom-28 z-10 flex justify-center sm:bottom-16">
-          <div className="max-w-xl rounded-xl border border-white/10 bg-black/75 px-4 py-2 text-center text-white shadow-lg backdrop-blur-md">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
+        <div className="pointer-events-none absolute inset-x-3 bottom-28 z-10 flex justify-center sm:inset-x-6 sm:bottom-6">
+          <div className="max-w-xl rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-center text-white shadow-2xl backdrop-blur-md">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
               {latestCaption.speakerName}
             </p>
             <p className="mt-0.5 text-xs leading-snug sm:text-sm">{latestCaption.text}</p>
@@ -100,18 +111,19 @@ function MeetingVideoStage() {
       )}
 
       {/* Local video PiP */}
-      <div className="absolute bottom-3 right-3 h-24 w-32 overflow-hidden rounded-xl border border-border bg-card shadow-lg sm:bottom-4 sm:right-4 sm:h-32 sm:w-48 lg:h-36 lg:w-52">
+      <div className="absolute bottom-3 right-3 h-24 w-32 overflow-hidden rounded-xl border border-white/15 bg-card shadow-2xl sm:bottom-4 sm:right-4 sm:h-32 sm:w-44 lg:h-36 lg:w-52">
         {localCamera && localCamera.publication?.track ? (
           <VideoTrack
             trackRef={localCamera}
             className="h-full w-full -scale-x-100 object-cover"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
-            Camera Off
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground">
+            <CameraOff className="h-4 w-4 opacity-60" />
+            <span>Camera Off</span>
           </div>
         )}
-        <div className="absolute bottom-1.5 left-2 rounded bg-background/80 px-2 py-0.5 text-[10px] font-medium backdrop-blur">
+        <div className="absolute bottom-1.5 left-1.5 rounded bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
           You
         </div>
       </div>
@@ -165,8 +177,9 @@ function MeetingControlsBar({
   }, [cameraEnabled, localParticipant]);
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-3 py-2.5 shadow-sm sm:justify-between sm:gap-3 sm:px-4 sm:py-3">
-      <div className="hidden items-center gap-2 text-xs md:flex">
+    <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2.5 shadow-lg shadow-black/10 backdrop-blur sm:justify-between sm:gap-3 sm:px-4">
+      {/* Left status + desktop selector */}
+      <div className="hidden items-center gap-2.5 md:flex">
         <Badge
           variant={
             connectionState === ConnectionState.Connected
@@ -175,7 +188,7 @@ function MeetingControlsBar({
               ? "warning"
               : "outline"
           }
-          className="whitespace-nowrap"
+          className="whitespace-nowrap text-[10px]"
         >
           <Wifi className="h-3 w-3" />
           {connectionState}
@@ -186,24 +199,19 @@ function MeetingControlsBar({
             const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
             onSwitchLanguage(i, o);
           }}
-          className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
+          className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
           aria-label="Translation direction"
         >
-          <option value="tanglish->en">Tanglish → English</option>
-          <option value="ta->en">Tamil → English</option>
-          <option value="hi->en">Hindi → English</option>
-          <option value="te->en">Telugu → English</option>
-          <option value="ml->en">Malayalam → English</option>
-          <option value="kn->en">Kannada → English</option>
-          <option value="en->ta">English → Tamil</option>
-          <option value="en->hi">English → Hindi</option>
-          <option value="en->te">English → Telugu</option>
-          <option value="en->ml">English → Malayalam</option>
-          <option value="en->kn">English → Kannada</option>
+          {DIRECTION_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-2.5">
+      {/* Floating pill center dock */}
+      <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-secondary/50 p-1 sm:gap-2">
         <Button
           size="icon"
           variant={micEnabled ? "secondary" : "destructive"}
@@ -229,7 +237,7 @@ function MeetingControlsBar({
           variant={screenSharing ? "default" : "secondary"}
           className="hidden h-10 w-10 rounded-full sm:inline-flex sm:h-11 sm:w-11"
           onClick={handleToggleScreenShare}
-          title="Toggle screen sharing"
+          title="Share screen"
         >
           <MonitorUp className="h-4 w-4 sm:h-5 sm:w-5" />
         </Button>
@@ -239,7 +247,7 @@ function MeetingControlsBar({
           variant={speakerMuted ? "destructive" : "secondary"}
           className="h-10 w-10 rounded-full sm:h-11 sm:w-11"
           onClick={onToggleSpeaker}
-          title={speakerMuted ? "Unmute translated audio" : "Mute translated audio"}
+          title={speakerMuted ? "Unmute AI voice" : "Mute AI voice"}
         >
           {speakerMuted ? <VolumeX className="h-4 w-4 sm:h-5 sm:w-5" /> : <Volume2 className="h-4 w-4 sm:h-5 sm:w-5" />}
         </Button>
@@ -249,7 +257,7 @@ function MeetingControlsBar({
           variant={captionsEnabled ? "default" : "secondary"}
           className="h-10 w-10 rounded-full sm:h-11 sm:w-11"
           onClick={() => setCaptionsEnabled(!captionsEnabled)}
-          title={captionsEnabled ? "Hide live subtitles" : "Show live subtitles"}
+          title={captionsEnabled ? "Hide subtitles" : "Show subtitles"}
         >
           <Subtitles className="h-4 w-4 sm:h-5 sm:w-5" />
         </Button>
@@ -261,8 +269,8 @@ function MeetingControlsBar({
           onClick={() => setPushToTalkEnabled(!pushToTalkEnabled)}
           title={
             pushToTalkEnabled
-              ? "Push-to-Talk ON (hold Spacebar to speak)"
-              : "Enable Push-to-Talk (hold Spacebar to speak)"
+              ? "Push-to-Talk ON (hold Spacebar)"
+              : "Enable Push-to-Talk (hold Spacebar)"
           }
         >
           <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -270,14 +278,15 @@ function MeetingControlsBar({
 
         <Button
           variant="destructive"
-          className="h-10 rounded-full px-4 text-xs sm:h-11 sm:px-5 sm:text-sm"
+          className="h-10 rounded-full px-3.5 text-xs font-semibold sm:h-11 sm:px-5 sm:text-sm"
           onClick={onLeave}
         >
           <PhoneOff className="h-4 w-4" />
-          <span className="hidden xs:inline sm:inline">Leave</span>
+          <span className="hidden sm:inline">Leave</span>
         </Button>
       </div>
 
+      {/* Right mobile selector / desktop speaking label */}
       <div className="flex w-full items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground md:w-auto md:border-0 md:pt-0">
         <select
           value={`${inputLanguage}->${outputLanguage}`}
@@ -285,23 +294,17 @@ function MeetingControlsBar({
             const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
             onSwitchLanguage(i, o);
           }}
-          className="h-7 rounded-lg border border-input bg-background px-2 text-[11px] md:hidden"
+          className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs md:hidden"
           aria-label="Translation direction mobile"
         >
-          <option value="tanglish->en">Tanglish → English</option>
-          <option value="ta->en">Tamil → English</option>
-          <option value="hi->en">Hindi → English</option>
-          <option value="te->en">Telugu → English</option>
-          <option value="ml->en">Malayalam → English</option>
-          <option value="kn->en">Kannada → English</option>
-          <option value="en->ta">English → Tamil</option>
-          <option value="en->hi">English → Hindi</option>
-          <option value="en->te">English → Telugu</option>
-          <option value="en->ml">English → Malayalam</option>
-          <option value="en->kn">English → Kannada</option>
+          {DIRECTION_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
-        <span className="hidden sm:inline">
-          Speaking <span className="font-semibold text-foreground">{languageLabel(inputLanguage)}</span>
+        <span className="hidden text-xs lg:inline">
+          Speaking <strong className="text-foreground">{languageLabel(inputLanguage)}</strong>
         </span>
       </div>
     </div>
@@ -321,6 +324,7 @@ export function MeetingRoomPage() {
     setLanguages,
     clearSession,
     pushToTalkEnabled,
+    transcripts,
   } = useMeetingStore();
 
   const [lkToken, setLkToken] = useState<LiveKitTokenResponse | null>(null);
@@ -332,14 +336,12 @@ export function MeetingRoomPage() {
   const [copied, setCopied] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
-  // Redirect back to pre-join if user refreshed without active participant session
   useEffect(() => {
     if (!meeting || !participant) {
       navigate(`/join/${meetingCode}`, { replace: true });
     }
   }, [meeting, participant, meetingCode, navigate]);
 
-  // Request LiveKit room token (server enforces video/screenshare ONLY — no mic publish grant)
   useEffect(() => {
     if (!meeting || !participant) return;
     api
@@ -354,13 +356,11 @@ export function MeetingRoomPage() {
       });
   }, [meeting, participant]);
 
-  // Meeting timer
   useEffect(() => {
     const id = window.setInterval(() => setDuration((d) => d + 1), 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  // STRICT AI-only audio translation pipeline (NEVER publishes raw mic to LiveKit)
   const { updateLanguages, flushUtterance } = useTranslationAudio({
     meetingId: meeting?.id,
     participantId: participant?.participant_id,
@@ -370,7 +370,6 @@ export function MeetingRoomPage() {
     speakerMuted,
   });
 
-  // Push-to-Talk: hold Spacebar to speak, release to flush utterance immediately
   useEffect(() => {
     if (!pushToTalkEnabled) return;
     setMicEnabled(false);
@@ -421,47 +420,55 @@ export function MeetingRoomPage() {
   if (!meeting || !participant) return null;
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
-      {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card/80 px-4 backdrop-blur">
-        <div className="flex items-center gap-3">
-          <Logo />
-          <Badge variant="outline" className="hidden font-mono sm:inline-flex">
-            {meeting.meeting_code}
-          </Badge>
-          <Button variant="ghost" size="sm" onClick={handleCopyInvite}>
+    <div className="flex h-[100dvh] flex-col bg-background text-foreground">
+      {/* Top Studio Bar */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/85 px-3 backdrop-blur-md sm:px-4">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Logo compact className="sm:hidden" />
+          <Logo className="hidden sm:flex" />
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-2.5 py-1 font-mono text-[11px] font-medium transition-colors hover:bg-secondary"
+            title="Copy shareable invite link"
+          >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-500" />
-                Copied
+                <Check className="h-3 w-3 text-emerald-500" />
+                <span className="text-emerald-500">Copied</span>
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5" />
-                Copy Link
+                <span>{meeting.meeting_code}</span>
+                <Copy className="h-3 w-3 text-muted-foreground" />
               </>
             )}
-          </Button>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
           <Badge variant="success" className="hidden whitespace-nowrap md:inline-flex">
             <ShieldCheck className="h-3 w-3" />
-            AI-Only Voice Privacy Active
+            AI-Only Privacy
           </Badge>
-          <span className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground sm:text-xs">
-            <Clock className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+            <Clock className="h-3 w-3" />
             {formatDuration(duration)}
           </span>
           <Button
             variant="outline"
             size="sm"
-            className="lg:hidden"
+            className="relative lg:hidden"
             onClick={() => setMobilePanelOpen((v) => !v)}
             aria-label="Toggle live translation panel"
           >
             <MessageSquareText className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Live AI</span>
+            {transcripts.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
+                {transcripts.length}
+              </span>
+            )}
           </Button>
           <ThemeToggle />
         </div>
@@ -469,13 +476,13 @@ export function MeetingRoomPage() {
 
       {/* Error Banner */}
       {(errorBanner || lkError) && (
-        <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+        <div className="mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2 text-xs text-destructive sm:mx-4">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>
               {errorBanner?.message || lkError}
               {errorBanner?.originalAudioBlocked && (
-                <strong className="ml-1">(Original audio was blocked for privacy.)</strong>
+                <strong className="ml-1">(Original audio blocked for privacy.)</strong>
               )}
             </span>
           </div>
@@ -487,8 +494,8 @@ export function MeetingRoomPage() {
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="relative flex flex-1 flex-col gap-3 overflow-hidden p-3 sm:gap-4 sm:p-4 lg:flex-row">
+      {/* Main Studio Area */}
+      <main className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:gap-4 sm:p-4 lg:flex-row">
         {lkToken ? (
           <LiveKitRoom
             token={lkToken.token}
@@ -521,10 +528,10 @@ export function MeetingRoomPage() {
           <div className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4">
             <div className="flex flex-1 items-center justify-center rounded-2xl border border-border bg-secondary/40 p-6 text-center text-sm text-muted-foreground">
               {lkError
-                ? "LiveKit video server is unreachable. Start LiveKit (`docker compose up -d livekit`) to enable video. AI translation panel remains active."
-                : "Connecting to LiveKit video room..."}
+                ? "LiveKit video server is unreachable. AI translation panel remains active."
+                : "Connecting to LiveKit HD video room..."}
             </div>
-            <div className="flex items-center justify-center gap-3 rounded-2xl border border-border bg-card p-3">
+            <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-border bg-card p-3">
               <Button
                 size="icon"
                 variant={micEnabled ? "secondary" : "destructive"}
@@ -556,8 +563,8 @@ export function MeetingRoomPage() {
 
         {/* Mobile / Tablet slide-over drawer */}
         {mobilePanelOpen && (
-          <div className="fixed inset-0 z-40 flex justify-end bg-background/60 backdrop-blur-sm lg:hidden">
-            <div className="h-full w-full max-w-sm p-2 sm:p-3">
+          <div className="fixed inset-0 z-40 flex justify-end bg-black/55 backdrop-blur-sm lg:hidden">
+            <div className="h-full w-full max-w-sm p-2.5 sm:p-3">
               <LiveTranslationPanel onClose={() => setMobilePanelOpen(false)} />
             </div>
           </div>

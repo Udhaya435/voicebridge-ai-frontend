@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   Copy,
+  FileText,
   Globe,
   Headphones,
+  Lock,
   Mic,
   ShieldCheck,
   Sparkles,
   Video,
   Zap,
-  AlertCircle,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -23,9 +25,19 @@ import { api, ApiError } from "@/services/api";
 import { extractMeetingCode } from "@/utils/meeting";
 import type { HealthResponse, Meeting } from "@/types/meeting";
 
+const INDIC_LANGUAGES = [
+  { code: "TA", name: "Tamil", native: "தமிழ்" },
+  { code: "TG", name: "Tanglish", native: "Tamil + EN" },
+  { code: "HI", name: "Hindi", native: "हिन्दी" },
+  { code: "TE", name: "Telugu", native: "తెలుగు" },
+  { code: "ML", name: "Malayalam", native: "മലയാളം" },
+  { code: "KN", name: "Kannada", native: "ಕನ್ನಡ" },
+];
+
 export function DashboardPage() {
   const navigate = useNavigate();
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(true);
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
   const [createdMeeting, setCreatedMeeting] = useState<Meeting | null>(null);
@@ -37,7 +49,8 @@ export function DashboardPage() {
     api
       .health()
       .then(setHealth)
-      .catch(() => setHealth(null));
+      .catch(() => setHealth(null))
+      .finally(() => setCheckingHealth(false));
   }, []);
 
   const shareUrl = createdMeeting
@@ -57,7 +70,7 @@ export function DashboardPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Cannot reach backend server. Ensure FastAPI and PostgreSQL are running."
+          : "Cannot reach backend server. If on free tier, wait ~30 seconds for wake-up and retry."
       );
     } finally {
       setCreating(false);
@@ -98,13 +111,18 @@ export function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="hero-surface min-h-screen bg-background text-foreground">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <Logo />
           <div className="flex items-center gap-2 sm:gap-3">
-            {health ? (
+            {checkingHealth ? (
+              <Badge variant="outline" className="whitespace-nowrap">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground" />
+                <span className="hidden xs:inline sm:inline">Connecting...</span>
+              </Badge>
+            ) : health ? (
               <Badge
                 variant={health.database === "connected" ? "success" : "warning"}
                 className="whitespace-nowrap"
@@ -114,11 +132,11 @@ export function DashboardPage() {
                     health.database === "connected" ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
-                {health.database === "connected" ? "System Online" : "DB Disconnected"}
+                {health.database === "connected" ? "System Online" : "DB Issue"}
               </Badge>
             ) : (
               <Badge variant="outline" className="whitespace-nowrap">
-                Backend offline
+                Backend waking up
               </Badge>
             )}
             <ThemeToggle />
@@ -126,62 +144,84 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-20">
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pt-20">
         {/* Hero */}
         <section className="mx-auto max-w-3xl text-center">
-          <Badge variant="default" className="mb-4">
-            <Sparkles className="h-3 w-3" />
-            Tamil • Tanglish • Hindi • Telugu • Malayalam • Kannada ↔ English
-          </Badge>
-          <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
+          <div className="mb-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3.5 py-1.5 text-xs font-medium text-primary">
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>Real-Time All-India AI Voice Translation • No Signup</span>
+          </div>
+
+          <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
             Speak Freely.{" "}
-            <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-primary via-indigo-400 to-accent bg-clip-text text-transparent">
               Understand Everyone.
             </span>
           </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">
-            Host live video meetings without signup. Your original voice stays private and local —
-            the other participant hears only natural AI-translated speech in real time.
+
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:mt-5 sm:text-base lg:text-lg">
+            Host live HD video meetings in Tamil, Tanglish, Hindi, Telugu, Malayalam, Kannada, and
+            English. Your original voice stays strictly private — the other participant hears only
+            natural AI-translated speech.
           </p>
+
+          {/* Trust strip */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+              Raw mic blocked
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5 text-primary" />
+              No login required
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <FileText className="h-3.5 w-3.5 text-accent" />
+              Live subtitles & AI summary
+            </span>
+          </div>
         </section>
 
-        {/* Action Panel */}
-        <section className="mx-auto mt-10 grid max-w-4xl gap-6 md:grid-cols-2">
+        {/* Action Cards */}
+        <section className="mx-auto mt-10 grid max-w-4xl gap-5 md:grid-cols-2 lg:mt-12">
           {/* Create Meeting */}
-          <Card className="relative overflow-hidden border-primary/25">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Video className="h-5 w-5 text-primary" />
-                Start a New Meeting
-              </CardTitle>
+          <Card className="relative overflow-hidden border-primary/30 bg-card/90 shadow-lg shadow-primary/5 backdrop-blur">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent" />
+            <CardHeader className="pb-4">
+              <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                <Video className="h-5 w-5" />
+              </div>
+              <CardTitle className="font-display text-xl">Start a New Meeting</CardTitle>
               <CardDescription>
-                Create an instant room with two-way AI voice translation. No account required.
+                Generate an instant private room with two-way AI voice translation and share the link.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {!createdMeeting ? (
                 <Button
                   size="lg"
-                  className="w-full"
+                  className="h-12 w-full text-sm font-semibold shadow-md shadow-primary/20 sm:text-base"
                   onClick={handleCreateMeeting}
                   disabled={creating}
                 >
-                  {creating ? "Creating meeting..." : "Create Meeting"}
+                  {creating ? "Creating meeting room..." : "Create Meeting"}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               ) : (
                 <div className="space-y-3">
-                  <div className="rounded-lg border border-border bg-secondary/50 p-3">
-                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      Shareable Meeting Link
-                    </p>
-                    <p className="mt-1 truncate font-mono text-xs text-foreground">{shareUrl}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      ID: <span className="font-mono font-semibold text-foreground">{createdMeeting.meeting_code}</span>
-                    </p>
+                  <div className="rounded-xl border border-border bg-secondary/60 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Shareable Invite Link
+                      </span>
+                      <span className="rounded-md bg-background px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                        {createdMeeting.meeting_code}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate font-mono text-xs text-foreground">{shareUrl}</p>
                   </div>
-                  <div className="flex gap-2">
-                    <Button variant="outline" className="flex-1" onClick={handleCopyLink}>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Button variant="outline" className="h-11" onClick={handleCopyLink}>
                       {copied ? (
                         <>
                           <Check className="h-4 w-4 text-emerald-500" />
@@ -195,10 +235,10 @@ export function DashboardPage() {
                       )}
                     </Button>
                     <Button
-                      className="flex-1"
+                      className="h-11"
                       onClick={() => navigate(`/join/${createdMeeting.meeting_code}`)}
                     >
-                      Enter Meeting
+                      Enter Room
                       <ArrowRight className="h-4 w-4" />
                     </Button>
                   </div>
@@ -208,31 +248,32 @@ export function DashboardPage() {
           </Card>
 
           {/* Join Meeting */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Headphones className="h-5 w-5 text-accent" />
-                Join an Existing Meeting
-              </CardTitle>
+          <Card className="bg-card/90 shadow-sm backdrop-blur">
+            <CardHeader className="pb-4">
+              <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent">
+                <Headphones className="h-5 w-5" />
+              </div>
+              <CardTitle className="font-display text-xl">Join an Existing Meeting</CardTitle>
               <CardDescription>
-                Paste a meeting ID or full invite link shared by the host.
+                Paste a meeting code (e.g. <span className="font-mono">abc-1234-xyz</span>) or full invite URL.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handleJoinSubmit} className="space-y-4">
+              <form onSubmit={handleJoinSubmit} className="space-y-3.5">
                 <Input
-                  placeholder="Enter meeting ID (e.g. abc-1234-xyz) or link"
+                  placeholder="Enter meeting ID or paste invite link"
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value)}
+                  className="h-12 font-mono text-xs sm:text-sm"
                 />
                 <Button
                   type="submit"
                   variant="secondary"
                   size="lg"
-                  className="w-full"
+                  className="h-12 w-full text-sm font-semibold sm:text-base"
                   disabled={joining || !joinInput.trim()}
                 >
-                  {joining ? "Validating..." : "Join Meeting"}
+                  {joining ? "Validating meeting..." : "Join Meeting"}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </form>
@@ -241,90 +282,96 @@ export function DashboardPage() {
         </section>
 
         {error && (
-          <div className="mx-auto mt-4 flex max-w-4xl items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+          <div className="mx-auto mt-5 flex max-w-4xl items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Language Support */}
-        <section className="mx-auto mt-16 max-w-4xl">
-          <div className="mb-6 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Two-Way Language Support</h2>
-            <Badge variant="outline">
-              <Globe className="h-3 w-3" />
-              Technical terms preserved
+        {/* Language Matrix */}
+        <section className="mx-auto mt-16 max-w-5xl lg:mt-20">
+          <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-tight sm:text-2xl">
+                All-India Language Support
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Every language translates two-way with English while preserving technical terms.
+              </p>
+            </div>
+            <Badge variant="outline" className="whitespace-nowrap">
+              <Globe className="h-3 w-3 text-primary" />
+              7 Languages Supported
             </Badge>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground">Person A Speaks</p>
-                  <p className="mt-1 text-base font-semibold">Tamil / Tanglish</p>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {INDIC_LANGUAGES.map((lang) => (
+              <div
+                key={lang.code}
+                className="group rounded-xl border border-border bg-card/80 p-3.5 transition-all hover:border-primary/40 hover:bg-card"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-semibold text-primary">
+                    {lang.code} ↔ EN
+                  </span>
                 </div>
-                <ArrowRight className="h-5 w-5 text-primary" />
-                <div className="text-right">
-                  <p className="text-xs font-medium text-muted-foreground">Person B Hears</p>
-                  <p className="mt-1 text-base font-semibold">AI English Voice</p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground">Person B Speaks</p>
-                  <p className="mt-1 text-base font-semibold">English</p>
-                </div>
-                <ArrowRight className="h-5 w-5 text-accent" />
-                <div className="text-right">
-                  <p className="text-xs font-medium text-muted-foreground">Person A Hears</p>
-                  <p className="mt-1 text-base font-semibold">AI Tamil Voice</p>
-                </div>
-              </CardContent>
-            </Card>
+                <p className="mt-2 font-display text-sm font-bold">{lang.name}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{lang.native}</p>
+              </div>
+            ))}
           </div>
         </section>
 
-        {/* How it works */}
-        <section className="mx-auto mt-16 max-w-5xl">
-          <h2 className="mb-6 text-center text-2xl font-semibold">How VoiceBridge AI Works</h2>
+        {/* How It Works */}
+        <section className="mx-auto mt-16 max-w-5xl lg:mt-20">
+          <div className="mb-8 text-center">
+            <h2 className="font-display text-xl font-bold tracking-tight sm:text-2xl">
+              Privacy-First Translation Pipeline
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Original microphone audio is never published to LiveKit or transmitted to the other participant.
+            </p>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 step: "01",
                 icon: Mic,
                 title: "Local Capture",
-                desc: "Mic audio is captured locally and never published to LiveKit.",
+                desc: "Mic audio stays local and streams securely over WebSocket with VAD.",
               },
               {
                 step: "02",
                 icon: Zap,
                 title: "Groq Whisper STT",
-                desc: "Voice Activity Detection sends clean utterances to Whisper.",
+                desc: "Fast multilingual speech recognition handles Indian accents and code-switching.",
               },
               {
                 step: "03",
                 icon: Sparkles,
                 title: "Gemini Translation",
-                desc: "Natural Tamil/Tanglish ↔ English keeping tech terms intact.",
+                desc: "Context-aware translation preserving React, Python, API, and cloud terms.",
               },
               {
                 step: "04",
                 icon: ShieldCheck,
                 title: "Private AI Voice",
-                desc: "Piper / Indic-TTS audio is routed solely to the remote listener.",
+                desc: "Piper & Indic TTS audio is routed strictly to the intended listener only.",
               },
             ].map((item) => (
-              <Card key={item.step}>
+              <Card key={item.step} className="bg-card/80 transition-colors hover:border-border/90 hover:bg-card">
                 <CardHeader className="pb-2">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <item.icon className="h-4 w-4" />
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <item.icon className="h-[18px] w-[18px]" />
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground">{item.step}</span>
+                    <span className="font-mono text-xs font-semibold text-muted-foreground/70">
+                      {item.step}
+                    </span>
                   </div>
-                  <CardTitle className="text-base">{item.title}</CardTitle>
+                  <CardTitle className="font-display text-base">{item.title}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs leading-relaxed text-muted-foreground">{item.desc}</p>
@@ -333,10 +380,35 @@ export function DashboardPage() {
             ))}
           </div>
         </section>
+
+        {/* Bottom privacy callout */}
+        <section className="mx-auto mt-16 max-w-5xl">
+          <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-5 sm:flex-row sm:items-center sm:p-6">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-bold sm:text-base">
+                  Zero Original-Audio Fallback Guarantee
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+                  If STT, translation, or TTS encounters an issue, original microphone audio is strictly blocked — never leaked.
+                </p>
+              </div>
+            </div>
+            <Badge variant="success" className="whitespace-nowrap">
+              JWT Enforced
+            </Badge>
+          </div>
+        </section>
       </main>
 
-      <footer className="mt-16 border-t border-border py-8 text-center text-xs text-muted-foreground">
-        <p>VoiceBridge AI — Privacy-First Real-Time Voice Translation • No login required • No raw audio stored</p>
+      <footer className="border-t border-border/70 py-8 text-center text-xs text-muted-foreground">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6">
+          <p className="font-medium text-foreground/80">VoiceBridge AI</p>
+          <p>Privacy-First Real-Time Voice Translation • No login • No raw audio stored</p>
+        </div>
       </footer>
     </div>
   );
