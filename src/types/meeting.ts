@@ -1,4 +1,4 @@
-export type SupportedLanguage = "ta" | "tanglish" | "en";
+export type SupportedLanguage = "ta" | "tanglish" | "hi" | "te" | "ml" | "kn" | "en";
 export type AudioQuality = "low" | "standard" | "high";
 export type ProcessingStage = "idle" | "listening" | "stt" | "translating" | "synthesizing";
 

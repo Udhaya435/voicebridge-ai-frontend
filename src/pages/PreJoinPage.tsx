@@ -21,7 +21,18 @@ import { api, ApiError } from "@/services/api";
 import { useMeetingStore } from "@/stores/meetingStore";
 import type { Meeting, SupportedLanguage } from "@/types/meeting";
 
-type SpeakerProfile = "tamil" | "tanglish" | "english";
+type SpeakerDirection =
+  | "tanglish->en"
+  | "ta->en"
+  | "hi->en"
+  | "te->en"
+  | "ml->en"
+  | "kn->en"
+  | "en->ta"
+  | "en->hi"
+  | "en->te"
+  | "en->ml"
+  | "en->kn";
 
 export function PreJoinPage() {
   const { meetingCode = "" } = useParams();
@@ -33,7 +44,7 @@ export function PreJoinPage() {
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [profile, setProfile] = useState<SpeakerProfile>("tanglish");
+  const [direction, setDirection] = useState<SpeakerDirection>("tanglish->en");
 
   const [cameraEnabled, setCameraEnabled] = useState(true);
   const [micEnabled, setMicEnabled] = useState(true);
@@ -138,9 +149,8 @@ export function PreJoinPage() {
   }, []);
 
   const getLanguagePair = (): { input: SupportedLanguage; output: SupportedLanguage } => {
-    if (profile === "tamil") return { input: "ta", output: "en" };
-    if (profile === "tanglish") return { input: "tanglish", output: "en" };
-    return { input: "en", output: "ta" };
+    const [input, output] = direction.split("->") as [SupportedLanguage, SupportedLanguage];
+    return { input, output };
   };
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -340,39 +350,30 @@ export function PreJoinPage() {
 
                 <div className="space-y-2">
                   <label className="text-xs font-medium">Speaking language direction</label>
-                  <div className="space-y-2">
-                    {[
-                      {
-                        id: "tanglish" as SpeakerProfile,
-                        label: "Person A — Tanglish → English",
-                        desc: "Speak Tamil mixed with English; other person hears English.",
-                      },
-                      {
-                        id: "tamil" as SpeakerProfile,
-                        label: "Person A — Tamil → English",
-                        desc: "Speak Tamil; other person hears AI English voice.",
-                      },
-                      {
-                        id: "english" as SpeakerProfile,
-                        label: "Person B — English → Tamil",
-                        desc: "Speak English; other person hears AI Tamil voice.",
-                      },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setProfile(opt.id)}
-                        className={`w-full rounded-xl border p-3 text-left transition-all ${
-                          profile === opt.id
-                            ? "border-primary bg-primary/10"
-                            : "border-border hover:bg-secondary/60"
-                        }`}
-                      >
-                        <div className="text-xs font-semibold">{opt.label}</div>
-                        <div className="mt-0.5 text-[11px] text-muted-foreground">{opt.desc}</div>
-                      </button>
-                    ))}
-                  </div>
+                  <select
+                    value={direction}
+                    onChange={(e) => setDirection(e.target.value as SpeakerDirection)}
+                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                  >
+                    <optgroup label="Speak Indian Language → Other hears English">
+                      <option value="tanglish->en">Tanglish → English</option>
+                      <option value="ta->en">Tamil (தமிழ்) → English</option>
+                      <option value="hi->en">Hindi (हिन्दी) → English</option>
+                      <option value="te->en">Telugu (తెలుగు) → English</option>
+                      <option value="ml->en">Malayalam (മലയാളം) → English</option>
+                      <option value="kn->en">Kannada (ಕನ್ನಡ) → English</option>
+                    </optgroup>
+                    <optgroup label="Speak English → Other hears Indian Language">
+                      <option value="en->ta">English → Tamil (தமிழ்)</option>
+                      <option value="en->hi">English → Hindi (हिन्दी)</option>
+                      <option value="en->te">English → Telugu (తెలుగు)</option>
+                      <option value="en->ml">English → Malayalam (മലയാളം)</option>
+                      <option value="en->kn">English → Kannada (ಕನ್ನಡ)</option>
+                    </optgroup>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Your original microphone audio is never transmitted directly — only AI-translated speech is heard by the other participant.
+                  </p>
                 </div>
 
                 {meetingError && (

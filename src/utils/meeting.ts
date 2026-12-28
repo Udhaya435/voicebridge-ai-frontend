@@ -43,6 +43,14 @@ export function languageLabel(lang: SupportedLanguage | string): string {
       return "Tamil";
     case "tanglish":
       return "Tanglish";
+    case "hi":
+      return "Hindi";
+    case "te":
+      return "Telugu";
+    case "ml":
+      return "Malayalam";
+    case "kn":
+      return "Kannada";
     case "en":
       return "English";
     default:

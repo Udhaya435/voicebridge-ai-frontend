@@ -131,7 +131,7 @@ export function DashboardPage() {
         <section className="mx-auto max-w-3xl text-center">
           <Badge variant="default" className="mb-4">
             <Sparkles className="h-3 w-3" />
-            Real-Time Tamil / Tanglish ↔ English Voice Translation
+            Tamil • Tanglish • Hindi • Telugu • Malayalam • Kannada ↔ English
           </Badge>
           <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
             Speak Freely.{" "}

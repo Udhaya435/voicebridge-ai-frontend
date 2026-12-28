@@ -37,7 +37,7 @@ import { api, ApiError } from "@/services/api";
 import { useMeetingStore } from "@/stores/meetingStore";
 import { useTranslationAudio } from "@/hooks/useTranslationAudio";
 import { formatDuration, languageLabel } from "@/utils/meeting";
-import type { LiveKitTokenResponse } from "@/types/meeting";
+import type { LiveKitTokenResponse, SupportedLanguage } from "@/types/meeting";
 
 function MeetingVideoStage() {
   const { captionsEnabled, transcripts } = useMeetingStore();
@@ -136,7 +136,7 @@ function MeetingControlsBar({
   onToggleCamera: () => void;
   onToggleSpeaker: () => void;
   onLeave: () => void;
-  onSwitchLanguage: (input: "ta" | "tanglish" | "en", output: "ta" | "en") => void;
+  onSwitchLanguage: (input: SupportedLanguage, output: SupportedLanguage) => void;
 }) {
   const { localParticipant } = useLocalParticipant();
   const connectionState = useConnectionState();
@@ -183,7 +183,7 @@ function MeetingControlsBar({
         <select
           value={`${inputLanguage}->${outputLanguage}`}
           onChange={(e) => {
-            const [i, o] = e.target.value.split("->") as ["ta" | "tanglish" | "en", "ta" | "en"];
+            const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
             onSwitchLanguage(i, o);
           }}
           className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
@@ -191,7 +191,15 @@ function MeetingControlsBar({
         >
           <option value="tanglish->en">Tanglish → English</option>
           <option value="ta->en">Tamil → English</option>
+          <option value="hi->en">Hindi → English</option>
+          <option value="te->en">Telugu → English</option>
+          <option value="ml->en">Malayalam → English</option>
+          <option value="kn->en">Kannada → English</option>
           <option value="en->ta">English → Tamil</option>
+          <option value="en->hi">English → Hindi</option>
+          <option value="en->te">English → Telugu</option>
+          <option value="en->ml">English → Malayalam</option>
+          <option value="en->kn">English → Kannada</option>
         </select>
       </div>
 
@@ -274,7 +282,7 @@ function MeetingControlsBar({
         <select
           value={`${inputLanguage}->${outputLanguage}`}
           onChange={(e) => {
-            const [i, o] = e.target.value.split("->") as ["ta" | "tanglish" | "en", "ta" | "en"];
+            const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
             onSwitchLanguage(i, o);
           }}
           className="h-7 rounded-lg border border-input bg-background px-2 text-[11px] md:hidden"
@@ -282,7 +290,15 @@ function MeetingControlsBar({
         >
           <option value="tanglish->en">Tanglish → English</option>
           <option value="ta->en">Tamil → English</option>
+          <option value="hi->en">Hindi → English</option>
+          <option value="te->en">Telugu → English</option>
+          <option value="ml->en">Malayalam → English</option>
+          <option value="kn->en">Kannada → English</option>
           <option value="en->ta">English → Tamil</option>
+          <option value="en->hi">English → Hindi</option>
+          <option value="en->te">English → Telugu</option>
+          <option value="en->ml">English → Malayalam</option>
+          <option value="en->kn">English → Kannada</option>
         </select>
         <span className="hidden sm:inline">
           Speaking <span className="font-semibold text-foreground">{languageLabel(inputLanguage)}</span>
@@ -389,7 +405,7 @@ export function MeetingRoomPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSwitchLanguage = (input: "ta" | "tanglish" | "en", output: "ta" | "en") => {
+  const handleSwitchLanguage = (input: SupportedLanguage, output: SupportedLanguage) => {
     setLanguages(input, output);
     updateLanguages(input, output);
   };
