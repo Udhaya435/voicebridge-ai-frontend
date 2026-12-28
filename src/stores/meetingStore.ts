@@ -1,0 +1,116 @@
+import { create } from "zustand";
+import type {
+  AppErrorBanner,
+  Meeting,
+  Participant,
+  PipelineLatency,
+  ProcessingStage,
+  SupportedLanguage,
+  TranscriptEntry,
+} from "@/types/meeting";
+
+interface DeviceSelection {
+  cameraId: string;
+  microphoneId: string;
+  speakerId: string;
+  cameraEnabled: boolean;
+  microphoneEnabled: boolean;
+}
+
+interface MeetingState {
+  theme: "dark" | "light";
+  meeting: Meeting | null;
+  participant: Participant | null;
+  devices: DeviceSelection;
+  inputLanguage: SupportedLanguage;
+  outputLanguage: SupportedLanguage;
+  processingStage: ProcessingStage;
+  wsConnected: boolean;
+  isPlayingTranslatedAudio: boolean;
+  latestLatency: PipelineLatency | null;
+  transcripts: TranscriptEntry[];
+  errorBanner: AppErrorBanner | null;
+
+  toggleTheme: () => void;
+  setSession: (meeting: Meeting, participant: Participant) => void;
+  clearSession: () => void;
+  setDevices: (partial: Partial<DeviceSelection>) => void;
+  setLanguages: (input: SupportedLanguage, output: SupportedLanguage) => void;
+  setProcessingStage: (stage: ProcessingStage) => void;
+  setWsConnected: (connected: boolean) => void;
+  setIsPlayingTranslatedAudio: (playing: boolean) => void;
+  setLatestLatency: (latency: PipelineLatency | null) => void;
+  addTranscript: (entry: TranscriptEntry) => void;
+  clearTranscripts: () => void;
+  setErrorBanner: (err: AppErrorBanner | null) => void;
+}
+
+export const useMeetingStore = create<MeetingState>((set) => ({
+  theme: "dark",
+  meeting: null,
+  participant: null,
+  devices: {
+    cameraId: "",
+    microphoneId: "",
+    speakerId: "",
+    cameraEnabled: true,
+    microphoneEnabled: true,
+  },
+  inputLanguage: "ta",
+  outputLanguage: "en",
+  processingStage: "idle",
+  wsConnected: false,
+  isPlayingTranslatedAudio: false,
+  latestLatency: null,
+  transcripts: [],
+  errorBanner: null,
+
+  toggleTheme: () =>
+    set((state) => {
+      const next = state.theme === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      return { theme: next };
+    }),
+
+  setSession: (meeting, participant) =>
+    set({
+      meeting,
+      participant,
+      inputLanguage: participant.input_language,
+      outputLanguage: participant.output_language,
+      transcripts: [],
+      errorBanner: null,
+    }),
+
+  clearSession: () =>
+    set({
+      meeting: null,
+      participant: null,
+      processingStage: "idle",
+      wsConnected: false,
+      isPlayingTranslatedAudio: false,
+      latestLatency: null,
+      transcripts: [],
+      errorBanner: null,
+    }),
+
+  setDevices: (partial) =>
+    set((state) => ({ devices: { ...state.devices, ...partial } })),
+
+  setLanguages: (inputLanguage, outputLanguage) =>
+    set({ inputLanguage, outputLanguage }),
+
+  setProcessingStage: (processingStage) => set({ processingStage }),
+  setWsConnected: (wsConnected) => set({ wsConnected }),
+  setIsPlayingTranslatedAudio: (isPlayingTranslatedAudio) =>
+    set({ isPlayingTranslatedAudio }),
+  setLatestLatency: (latestLatency) => set({ latestLatency }),
+
+  addTranscript: (entry) =>
+    set((state) => ({
+      transcripts: [...state.transcripts.slice(-99), entry],
+    })),
+
+  clearTranscripts: () => set({ transcripts: [] }),
+  setErrorBanner: (errorBanner) => set({ errorBanner }),
+}));
