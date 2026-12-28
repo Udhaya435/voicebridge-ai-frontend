@@ -1,6 +1,19 @@
-import { useEffect, useRef } from "react";
-import { Activity, ShieldCheck, Volume2, Radio, Sparkles, ArrowRight, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  ShieldCheck,
+  Volume2,
+  Radio,
+  Sparkles,
+  ArrowRight,
+  X,
+  Download,
+  Copy,
+  Check,
+  Trash2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { api } from "@/services/api";
 import { useMeetingStore } from "@/stores/meetingStore";
 import { languageLabel } from "@/utils/meeting";
 import type { ProcessingStage } from "@/types/meeting";
@@ -29,9 +42,66 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
     inputLanguage,
     outputLanguage,
     wsConnected,
+    clearTranscripts,
+    meeting,
+    playbackRate,
+    setPlaybackRate,
   } = useMeetingStore();
 
+  const [copied, setCopied] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [summarizing, setSummarizing] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSummarize = async () => {
+    if (!meeting || transcripts.length === 0) return;
+    setSummarizing(true);
+    setSummaryError(null);
+    try {
+      const payload = transcripts.map((t) => ({
+        speaker: t.speakerName,
+        text: t.text,
+      }));
+      const res = await api.summarizeMeeting(meeting.meeting_code, payload);
+      setSummary(res.summary);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : "Could not generate AI summary.");
+    } finally {
+      setSummarizing(false);
+    }
+  };
+
+  const formatTranscriptText = () =>
+    transcripts
+      .map((entry) => {
+        const time = new Date(entry.timestamp).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        return `[${time}] ${entry.speakerName} (${languageLabel(entry.sourceLanguage)} -> ${languageLabel(entry.targetLanguage)}):\n${entry.text}`;
+      })
+      .join("\n\n");
+
+  const handleCopyTranscript = async () => {
+    if (transcripts.length === 0) return;
+    await navigator.clipboard.writeText(formatTranscriptText());
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadTranscript = () => {
+    if (transcripts.length === 0) return;
+    const header = `VoiceBridge AI Meeting Transcript\nMeeting ID: ${meeting?.meeting_code ?? "session"}\nExported: ${new Date().toLocaleString()}\n${"-".repeat(48)}\n\n`;
+    const blob = new Blob([header + formatTranscriptText()], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `voicebridge-transcript-${meeting?.meeting_code ?? "meeting"}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -145,22 +215,118 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
         <div ref={bottomRef} />
       </div>
 
-      {/* Latency Footer */}
-      {latestLatency && (
-        <div className="border-t border-border bg-secondary/30 px-4 py-2.5 text-[11px]">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span>Last end-to-end latency</span>
-            <span className="font-mono font-semibold text-foreground">
-              {(latestLatency.total_ms / 1000).toFixed(2)}s
+      {/* AI Summary card */}
+      {(summary || summaryError) && (
+        <div className="border-t border-primary/25 bg-primary/5 px-4 py-3 text-xs">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1 font-semibold text-primary">
+              <Sparkles className="h-3.5 w-3.5" />
+              AI Meeting Summary
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSummary(null);
+                setSummaryError(null);
+              }}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <div className="mt-1 grid grid-cols-3 gap-2 font-mono text-[10px] text-muted-foreground">
-            <span>STT: {Math.round(latestLatency.stt_ms)}ms</span>
-            <span>LLM: {Math.round(latestLatency.translation_ms)}ms</span>
-            <span>TTS: {Math.round(latestLatency.tts_ms)}ms</span>
-          </div>
+          {summaryError ? (
+            <p className="text-destructive">{summaryError}</p>
+          ) : (
+            <p className="max-h-36 overflow-y-auto whitespace-pre-line leading-relaxed text-foreground/90">
+              {summary}
+            </p>
+          )}
         </div>
       )}
+
+      {/* Latency Footer + Export Controls */}
+      <div className="border-t border-border bg-secondary/30 px-4 py-2.5 text-[11px]">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">AI voice speed</span>
+          <div className="flex items-center gap-1">
+            {[0.8, 1.0, 1.25].map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                onClick={() => setPlaybackRate(rate)}
+                className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${
+                  playbackRate === rate
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-background text-muted-foreground hover:bg-secondary"
+                }`}
+              >
+                {rate}x
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleSummarize}
+              disabled={transcripts.length === 0 || summarizing}
+              className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20 disabled:opacity-40"
+              title="Generate AI meeting summary via Gemini"
+            >
+              <Sparkles className="h-3 w-3" />
+              {summarizing ? "Summarizing..." : "AI Summary"}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyTranscript}
+              disabled={transcripts.length === 0}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium hover:bg-secondary disabled:opacity-40"
+              title="Copy transcript"
+            >
+              {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadTranscript}
+              disabled={transcripts.length === 0}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium hover:bg-secondary disabled:opacity-40"
+              title="Download transcript as .txt"
+            >
+              <Download className="h-3 w-3" />
+              Export
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={clearTranscripts}
+            disabled={transcripts.length === 0}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+            title="Clear local transcript"
+          >
+            <Trash2 className="h-3 w-3" />
+            Clear
+          </button>
+        </div>
+
+        {latestLatency && (
+          <div className="mt-2 border-t border-border/60 pt-2">
+            <div className="flex items-center justify-between text-muted-foreground">
+              <span>Last end-to-end latency</span>
+              <span className="font-mono font-semibold text-foreground">
+                {(latestLatency.total_ms / 1000).toFixed(2)}s
+              </span>
+            </div>
+            <div className="mt-1 grid grid-cols-3 gap-2 font-mono text-[10px] text-muted-foreground">
+              <span>STT: {Math.round(latestLatency.stt_ms)}ms</span>
+              <span>LLM: {Math.round(latestLatency.translation_ms)}ms</span>
+              <span>TTS: {Math.round(latestLatency.tts_ms)}ms</span>
+            </div>
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

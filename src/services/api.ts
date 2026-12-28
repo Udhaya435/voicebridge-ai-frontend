@@ -93,4 +93,16 @@ export const api = {
         participantId
       )}`
     ),
+
+  summarizeMeeting: (
+    meetingCode: string,
+    transcript: { speaker: string; text: string }[]
+  ) =>
+    request<{ meeting_code: string; summary: string }>(
+      `/api/meetings/${encodeURIComponent(meetingCode)}/summarize`,
+      {
+        method: "POST",
+        body: JSON.stringify({ transcript }),
+      }
+    ),
 };

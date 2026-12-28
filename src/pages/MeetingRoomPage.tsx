@@ -15,12 +15,14 @@ import {
   Check,
   Clock,
   Copy,
+  Hand,
   Mic,
   MicOff,
   MonitorUp,
   MessageSquareText,
   PhoneOff,
   ShieldCheck,
+  Subtitles,
   Volume2,
   VolumeX,
   Wifi,
@@ -38,6 +40,7 @@ import { formatDuration, languageLabel } from "@/utils/meeting";
 import type { LiveKitTokenResponse } from "@/types/meeting";
 
 function MeetingVideoStage() {
+  const { captionsEnabled, transcripts } = useMeetingStore();
   const tracks = useTracks(
     [
       { source: Track.Source.Camera, withPlaceholder: true },
@@ -53,6 +56,8 @@ function MeetingVideoStage() {
   const screenShareTrack = tracks.find((t) => t.source === Track.Source.ScreenShare);
 
   const primaryRemote = screenShareTrack ?? remoteTracks[0];
+  const latestCaption =
+    transcripts.length > 0 ? transcripts[transcripts.length - 1] : null;
 
   return (
     <div className="relative flex-1 overflow-hidden rounded-2xl border border-border bg-secondary/40">
@@ -79,6 +84,18 @@ function MeetingVideoStage() {
         <div className="absolute bottom-4 left-4 rounded-lg bg-background/80 px-3 py-1.5 text-xs font-medium backdrop-blur">
           {primaryRemote.participant.name || primaryRemote.participant.identity}
           {primaryRemote.source === Track.Source.ScreenShare ? " (Screen)" : ""}
+        </div>
+      )}
+
+      {/* Live Subtitles Overlay */}
+      {captionsEnabled && latestCaption && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-28 z-10 flex justify-center sm:bottom-16">
+          <div className="max-w-xl rounded-xl border border-white/10 bg-black/75 px-4 py-2 text-center text-white shadow-lg backdrop-blur-md">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
+              {latestCaption.speakerName}
+            </p>
+            <p className="mt-0.5 text-xs leading-snug sm:text-sm">{latestCaption.text}</p>
+          </div>
         </div>
       )}
 
@@ -123,7 +140,14 @@ function MeetingControlsBar({
 }) {
   const { localParticipant } = useLocalParticipant();
   const connectionState = useConnectionState();
-  const { inputLanguage, outputLanguage } = useMeetingStore();
+  const {
+    inputLanguage,
+    outputLanguage,
+    captionsEnabled,
+    setCaptionsEnabled,
+    pushToTalkEnabled,
+    setPushToTalkEnabled,
+  } = useMeetingStore();
   const [screenSharing, setScreenSharing] = useState(false);
 
   const handleToggleScreenShare = async () => {
@@ -213,6 +237,30 @@ function MeetingControlsBar({
         </Button>
 
         <Button
+          size="icon"
+          variant={captionsEnabled ? "default" : "secondary"}
+          className="h-10 w-10 rounded-full sm:h-11 sm:w-11"
+          onClick={() => setCaptionsEnabled(!captionsEnabled)}
+          title={captionsEnabled ? "Hide live subtitles" : "Show live subtitles"}
+        >
+          <Subtitles className="h-4 w-4 sm:h-5 sm:w-5" />
+        </Button>
+
+        <Button
+          size="icon"
+          variant={pushToTalkEnabled ? "default" : "secondary"}
+          className="hidden h-10 w-10 rounded-full md:inline-flex md:h-11 md:w-11"
+          onClick={() => setPushToTalkEnabled(!pushToTalkEnabled)}
+          title={
+            pushToTalkEnabled
+              ? "Push-to-Talk ON (hold Spacebar to speak)"
+              : "Enable Push-to-Talk (hold Spacebar to speak)"
+          }
+        >
+          <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
+        </Button>
+
+        <Button
           variant="destructive"
           className="h-10 rounded-full px-4 text-xs sm:h-11 sm:px-5 sm:text-sm"
           onClick={onLeave}
@@ -256,6 +304,7 @@ export function MeetingRoomPage() {
     setErrorBanner,
     setLanguages,
     clearSession,
+    pushToTalkEnabled,
   } = useMeetingStore();
 
   const [lkToken, setLkToken] = useState<LiveKitTokenResponse | null>(null);
@@ -296,7 +345,7 @@ export function MeetingRoomPage() {
   }, []);
 
   // STRICT AI-only audio translation pipeline (NEVER publishes raw mic to LiveKit)
-  const { updateLanguages } = useTranslationAudio({
+  const { updateLanguages, flushUtterance } = useTranslationAudio({
     meetingId: meeting?.id,
     participantId: participant?.participant_id,
     microphoneEnabled: micEnabled,
@@ -304,6 +353,35 @@ export function MeetingRoomPage() {
     speakerDeviceId: devices.speakerId,
     speakerMuted,
   });
+
+  // Push-to-Talk: hold Spacebar to speak, release to flush utterance immediately
+  useEffect(() => {
+    if (!pushToTalkEnabled) return;
+    setMicEnabled(false);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      setMicEnabled(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      flushUtterance();
+      setMicEnabled(false);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [pushToTalkEnabled, flushUtterance]);
 
   const handleCopyInvite = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/join/${meetingCode}`);

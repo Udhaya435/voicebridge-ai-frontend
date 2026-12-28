@@ -30,6 +30,9 @@ interface MeetingState {
   latestLatency: PipelineLatency | null;
   transcripts: TranscriptEntry[];
   errorBanner: AppErrorBanner | null;
+  captionsEnabled: boolean;
+  playbackRate: number;
+  pushToTalkEnabled: boolean;
 
   toggleTheme: () => void;
   setSession: (meeting: Meeting, participant: Participant) => void;
@@ -43,6 +46,9 @@ interface MeetingState {
   addTranscript: (entry: TranscriptEntry) => void;
   clearTranscripts: () => void;
   setErrorBanner: (err: AppErrorBanner | null) => void;
+  setCaptionsEnabled: (enabled: boolean) => void;
+  setPlaybackRate: (rate: number) => void;
+  setPushToTalkEnabled: (enabled: boolean) => void;
 }
 
 export const useMeetingStore = create<MeetingState>((set) => ({
@@ -64,6 +70,9 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   latestLatency: null,
   transcripts: [],
   errorBanner: null,
+  captionsEnabled: true,
+  playbackRate: 1.0,
+  pushToTalkEnabled: false,
 
   toggleTheme: () =>
     set((state) => {
@@ -113,4 +122,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
 
   clearTranscripts: () => set({ transcripts: [] }),
   setErrorBanner: (errorBanner) => set({ errorBanner }),
+  setCaptionsEnabled: (captionsEnabled) => set({ captionsEnabled }),
+  setPlaybackRate: (playbackRate) => set({ playbackRate }),
+  setPushToTalkEnabled: (pushToTalkEnabled) => set({ pushToTalkEnabled }),
 }));

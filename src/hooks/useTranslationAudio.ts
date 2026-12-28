@@ -81,6 +81,7 @@ export function useTranslationAudio(params: {
     setLatestLatency,
     addTranscript,
     setErrorBanner,
+    playbackRate,
   } = useMeetingStore();
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -94,6 +95,7 @@ export function useTranslationAudio(params: {
   const micEnabledRef = useRef(microphoneEnabled);
   const speakerMutedRef = useRef(speakerMuted);
   const speakerDeviceIdRef = useRef(speakerDeviceId);
+  const playbackRateRef = useRef(playbackRate);
   const currentAudioElRef = useRef<HTMLAudioElement | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
@@ -101,6 +103,7 @@ export function useTranslationAudio(params: {
   micEnabledRef.current = microphoneEnabled;
   speakerMutedRef.current = speakerMuted;
   speakerDeviceIdRef.current = speakerDeviceId;
+  playbackRateRef.current = playbackRate;
 
   const playNextInQueue = useCallback(async () => {
     if (isPlayingRef.current || playbackQueueRef.current.length === 0) return;
@@ -124,6 +127,7 @@ export function useTranslationAudio(params: {
 
     const objectUrl = URL.createObjectURL(item.blob);
     const audio = new Audio(objectUrl);
+    audio.playbackRate = playbackRateRef.current;
     currentAudioElRef.current = audio;
 
     // Route output to chosen speaker device if browser supports setSinkId
