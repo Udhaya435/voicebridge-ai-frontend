@@ -39,6 +39,7 @@ export function DashboardPage() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [translationMode, setTranslationMode] = useState(true);
   const [joining, setJoining] = useState(false);
   const [createdMeeting, setCreatedMeeting] = useState<Meeting | null>(null);
   const [joinInput, setJoinInput] = useState("");
@@ -62,7 +63,7 @@ export function DashboardPage() {
     setCreating(true);
     try {
       const meeting = await api.createMeeting({
-        translation_enabled: true,
+        translation_enabled: translationMode,
         audio_quality: "standard",
       });
       setCreatedMeeting(meeting);
@@ -198,15 +199,47 @@ export function DashboardPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               {!createdMeeting ? (
-                <Button
-                  size="lg"
-                  className="h-12 w-full text-sm font-semibold shadow-md shadow-primary/20 sm:text-base"
-                  onClick={handleCreateMeeting}
-                  disabled={creating}
-                >
-                  {creating ? "Creating meeting room..." : "Create Meeting"}
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
+                <>
+                  {/* Mode Selector: AI Translation vs Normal Call */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-secondary/50 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setTranslationMode(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
+                        translationMode
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      AI Translation
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTranslationMode(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
+                        !translationMode
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Normal Call
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {translationMode
+                      ? "Original mic stays private — the other person hears only AI-translated speech."
+                      : "Standard Google Meet mode — both participants hear each other's natural voice directly."}
+                  </p>
+                  <Button
+                    size="lg"
+                    className="h-12 w-full text-sm font-semibold shadow-md shadow-primary/20 sm:text-base"
+                    onClick={handleCreateMeeting}
+                    disabled={creating}
+                  >
+                    {creating ? "Creating meeting room..." : "Create Meeting"}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
               ) : (
                 <div className="space-y-3">
                   <div className="rounded-xl border border-border bg-secondary/60 p-3.5">

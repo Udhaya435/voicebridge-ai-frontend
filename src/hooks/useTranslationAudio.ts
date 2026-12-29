@@ -8,9 +8,13 @@
  *    silence gating (0 bytes/sec sent during silence) to protect CPU and bandwidth.
  * 4. Sends chunks strictly to `/ws/translation/{meetingId}/{participantId}` with
  *    backpressure guard (`ws.bufferedAmount`) and heartbeat RTT monitoring.
- * 5. Gates microphone capture while playing translated TTS audio to prevent feedback.
- * 6. Deduplicates utterance IDs and plays translated WAV audio sequentially via a queue.
- * 7. NEVER plays original audio as a fallback if translation or TTS fails.
+ * 5. Plays ONLY AI-generated translated WAV audio bytes via an unlocked Web Audio API
+ *    AudioContext (with HTMLAudio fallback) so mobile Chrome / Safari play reliably.
+ * 6. Shows an explicit "Tap to enable AI voice" prompt if browser autoplay blocks playback
+ *    and immediately replays queued translated clips on unlock.
+ * 7. Deduplicates clips by `${fromParticipantId}:${utteranceId}:${byteLength}` so a sender
+ *    reconnecting never causes future clips to be silently dropped.
+ * 8. NEVER plays original audio as a fallback if translation or TTS fails.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useMeetingStore } from "@/stores/meetingStore";
@@ -19,18 +23,21 @@ import type { PipelineLatency, SupportedLanguage } from "@/types/meeting";
 
 interface PendingAudioMeta {
   utterance_id: number;
+  from_participant_id?: string;
   from_display_name: string;
   translated_text: string;
   source_language: string;
   target_language: string;
   tts_provider: string;
   mime_type: string;
+  byte_length?: number;
   latency?: PipelineLatency;
 }
 
 interface QueuedPlayback {
-  utteranceId: number;
-  blob: Blob;
+  dedupeKey: string;
+  arrayBuffer: ArrayBuffer;
+  mimeType: string;
 }
 
 const TARGET_SAMPLE_RATE = 16000;
@@ -45,9 +52,10 @@ function downsampleToInt16AndRms(
   inputSampleRate: number
 ): { samples: Int16Array; rms: number } {
   const ratio = inputSampleRate / TARGET_SAMPLE_RATE;
-  const newLength = inputSampleRate === TARGET_SAMPLE_RATE
-    ? float32.length
-    : Math.max(1, Math.round(float32.length / ratio));
+  const newLength =
+    inputSampleRate === TARGET_SAMPLE_RATE
+      ? float32.length
+      : Math.max(1, Math.round(float32.length / ratio));
 
   const out = new Int16Array(newLength);
   let sumSq = 0;
@@ -97,25 +105,30 @@ export function useTranslationAudio(params: {
   const addTranscript = useMeetingStore((s) => s.addTranscript);
   const setErrorBanner = useMeetingStore((s) => s.setErrorBanner);
   const setWsRttMs = useMeetingStore((s) => s.setWsRttMs);
+  const setAudioBlocked = useMeetingStore((s) => s.setAudioBlocked);
+  const setAudioNotice = useMeetingStore((s) => s.setAudioNotice);
   const playbackRate = useMeetingStore((s) => s.playbackRate);
 
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
+  const captureAudioCtxRef = useRef<AudioContext | null>(null);
+  const playbackAudioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const pendingMetaRef = useRef<PendingAudioMeta | null>(null);
   const playbackQueueRef = useRef<QueuedPlayback[]>([]);
-  const playedIdsRef = useRef<Set<number>>(new Set());
+  const playedKeysRef = useRef<Set<string>>(new Set());
   const isPlayingRef = useRef(false);
   const micEnabledRef = useRef(microphoneEnabled);
   const speakerMutedRef = useRef(speakerMuted);
   const speakerDeviceIdRef = useRef(speakerDeviceId);
   const playbackRateRef = useRef(playbackRate);
   const currentAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const currentSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const heartbeatTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef(0);
   const unmountedRef = useRef(false);
+  const noticeTimerRef = useRef<number | null>(null);
 
   // Batching & silence gate state
   const pcmBatchRef = useRef<Int16Array>(new Int16Array(0));
@@ -126,12 +139,31 @@ export function useTranslationAudio(params: {
   speakerDeviceIdRef.current = speakerDeviceId;
   playbackRateRef.current = playbackRate;
 
+  const ensurePlaybackContext = useCallback(() => {
+    if (!playbackAudioCtxRef.current || playbackAudioCtxRef.current.state === "closed") {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      playbackAudioCtxRef.current = new AudioCtx();
+    }
+    return playbackAudioCtxRef.current;
+  }, []);
+
+  const showTransientNotice = useCallback(
+    (msg: string, durationMs = 5000) => {
+      setAudioNotice(msg);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = window.setTimeout(() => setAudioNotice(null), durationMs);
+    },
+    [setAudioNotice]
+  );
+
   const flushPcmBatch = useCallback(() => {
     const ws = wsRef.current;
     const batch = pcmBatchRef.current;
     pcmBatchRef.current = new Int16Array(0);
     if (!batch.length || !ws || ws.readyState !== WebSocket.OPEN) return;
-    if (ws.bufferedAmount > MAX_WS_BUFFERED_BYTES) return; // Backpressure guard
+    if (ws.bufferedAmount > MAX_WS_BUFFERED_BYTES) return;
     ws.send(batch.buffer);
   }, []);
 
@@ -141,25 +173,75 @@ export function useTranslationAudio(params: {
     const item = playbackQueueRef.current.shift();
     if (!item) return;
 
-    if (playedIdsRef.current.has(item.utteranceId)) {
+    if (playedKeysRef.current.has(item.dedupeKey)) {
       playNextInQueue();
       return;
-    }
-    playedIdsRef.current.add(item.utteranceId);
-    if (playedIdsRef.current.size > 500) {
-      playedIdsRef.current.clear();
     }
 
     if (speakerMutedRef.current) {
+      playedKeysRef.current.add(item.dedupeKey);
       playNextInQueue();
       return;
     }
 
-    isPlayingRef.current = true;
-    setIsPlayingTranslatedAudio(true);
+    // Attempt Web Audio API playback first (most reliable on Android Chrome & iOS Safari)
+    const canUseWebAudio = !speakerDeviceIdRef.current; // Use HTMLAudio when explicit setSinkId speaker selected
+    if (canUseWebAudio) {
+      try {
+        const ctx = ensurePlaybackContext();
+        if (ctx.state === "suspended") {
+          try {
+            await ctx.resume();
+          } catch {
+            // Autoplay blocked — keep item queued and ask user for 1 tap
+            playbackQueueRef.current.unshift(item);
+            setAudioBlocked(true);
+            return;
+          }
+        }
+        if (ctx.state !== "running") {
+          playbackQueueRef.current.unshift(item);
+          setAudioBlocked(true);
+          return;
+        }
 
-    const objectUrl = URL.createObjectURL(item.blob);
+        const copy = item.arrayBuffer.slice(0);
+        const audioBuffer = await ctx.decodeAudioData(copy);
+
+        playedKeysRef.current.add(item.dedupeKey);
+        if (playedKeysRef.current.size > 500) playedKeysRef.current.clear();
+
+        isPlayingRef.current = true;
+        setAudioBlocked(false);
+        setIsPlayingTranslatedAudio(true);
+
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.playbackRate.value = playbackRateRef.current;
+        source.connect(ctx.destination);
+        currentSourceRef.current = source;
+
+        source.onended = () => {
+          if (currentSourceRef.current === source) {
+            currentSourceRef.current = null;
+          }
+          isPlayingRef.current = false;
+          setIsPlayingTranslatedAudio(false);
+          playNextInQueue();
+        };
+
+        source.start(0);
+        return;
+      } catch (err) {
+        console.debug("Web Audio decode/play fallback to HTMLAudio:", err);
+      }
+    }
+
+    // Fallback: HTMLAudioElement (supports setSinkId on desktop Chrome)
+    const blob = new Blob([item.arrayBuffer], { type: item.mimeType || "audio/wav" });
+    const objectUrl = URL.createObjectURL(blob);
     const audio = new Audio(objectUrl);
+    audio.volume = 1.0;
     audio.playbackRate = playbackRateRef.current;
     currentAudioElRef.current = audio;
 
@@ -176,9 +258,7 @@ export function useTranslationAudio(params: {
 
     const cleanup = () => {
       URL.revokeObjectURL(objectUrl);
-      if (currentAudioElRef.current === audio) {
-        currentAudioElRef.current = null;
-      }
+      if (currentAudioElRef.current === audio) currentAudioElRef.current = null;
       isPlayingRef.current = false;
       setIsPlayingTranslatedAudio(false);
       playNextInQueue();
@@ -189,10 +269,63 @@ export function useTranslationAudio(params: {
 
     try {
       await audio.play();
-    } catch {
-      cleanup();
+      playedKeysRef.current.add(item.dedupeKey);
+      if (playedKeysRef.current.size > 500) playedKeysRef.current.clear();
+      isPlayingRef.current = true;
+      setAudioBlocked(false);
+      setIsPlayingTranslatedAudio(true);
+    } catch (err) {
+      URL.revokeObjectURL(objectUrl);
+      if (currentAudioElRef.current === audio) currentAudioElRef.current = null;
+      const isAutoplayBlock = err instanceof Error && err.name === "NotAllowedError";
+      if (isAutoplayBlock) {
+        playbackQueueRef.current.unshift(item);
+        setAudioBlocked(true);
+      } else {
+        console.warn("Translated audio playback failed:", err);
+        cleanup();
+      }
     }
-  }, [setIsPlayingTranslatedAudio]);
+  }, [ensurePlaybackContext, setAudioBlocked, setIsPlayingTranslatedAudio]);
+
+  // Unlock playback audio context on explicit user gesture & drain waiting queue
+  const unlockAudio = useCallback(async () => {
+    try {
+      const ctx = ensurePlaybackContext();
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      // Play a 1-sample silent tick to firmly unlock iOS/Android Safari audio pipeline
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(0);
+
+      if (ctx.state === "running") {
+        setAudioBlocked(false);
+        playNextInQueue();
+      }
+    } catch (err) {
+      console.debug("Audio unlock error:", err);
+    }
+  }, [ensurePlaybackContext, setAudioBlocked, playNextInQueue]);
+
+  // Auto-unlock audio on the user's first tap/click/keypress inside the meeting
+  useEffect(() => {
+    const onGesture = () => {
+      if (playbackAudioCtxRef.current?.state === "running" && !useMeetingStore.getState().audioBlocked) {
+        return;
+      }
+      unlockAudio();
+    };
+    window.addEventListener("pointerdown", onGesture, { passive: true });
+    window.addEventListener("keydown", onGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onGesture);
+      window.removeEventListener("keydown", onGesture);
+    };
+  }, [unlockAudio]);
 
   const stopMicCapture = useCallback(() => {
     flushPcmBatch();
@@ -201,9 +334,9 @@ export function useTranslationAudio(params: {
       processorRef.current.onaudioprocess = null;
       processorRef.current = null;
     }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => undefined);
-      audioCtxRef.current = null;
+    if (captureAudioCtxRef.current) {
+      captureAudioCtxRef.current.close().catch(() => undefined);
+      captureAudioCtxRef.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -223,7 +356,6 @@ export function useTranslationAudio(params: {
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
-          sampleRate: 16000,
         },
         video: false,
       });
@@ -234,12 +366,18 @@ export function useTranslationAudio(params: {
       }
 
       streamRef.current = stream;
-      // Prefer 16kHz AudioContext directly so downsampling overhead drops to near-zero
-      const ctx = new AudioContext({ sampleRate: 16000 });
-      audioCtxRef.current = ctx;
+      let ctx: AudioContext;
+      try {
+        ctx = new AudioContext({ sampleRate: 16000 });
+      } catch {
+        ctx = new AudioContext();
+      }
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => undefined);
+      }
+      captureAudioCtxRef.current = ctx;
 
       const source = ctx.createMediaStreamSource(stream);
-      // Larger buffer (4096 @ 16kHz = 256ms) cuts main-thread callback rate from 11.6Hz to 3.9Hz
       const processor = ctx.createScriptProcessor(4096, 1, 1);
       processorRef.current = processor;
 
@@ -257,12 +395,10 @@ export function useTranslationAudio(params: {
         if (rms >= SILENCE_RMS_THRESHOLD) {
           lastVoiceTsRef.current = now;
         }
-        // Client-side silence gate: do not transmit endless silence frames
         if (now - lastVoiceTsRef.current > SILENCE_HANGOVER_MS) {
           return;
         }
 
-        // Append into ~250ms batch
         const prev = pcmBatchRef.current;
         const merged = new Int16Array(prev.length + samples.length);
         merged.set(prev, 0);
@@ -340,12 +476,13 @@ export function useTranslationAudio(params: {
       if (event.data instanceof ArrayBuffer) {
         const meta = pendingMetaRef.current;
         pendingMetaRef.current = null;
-        if (!meta) return;
+        if (!meta || event.data.byteLength <= 44) return;
 
-        const blob = new Blob([event.data], { type: meta.mime_type || "audio/wav" });
+        const dedupeKey = `${meta.from_participant_id ?? meta.from_display_name}:${meta.utterance_id}:${event.data.byteLength}`;
         playbackQueueRef.current.push({
-          utteranceId: meta.utterance_id,
-          blob,
+          dedupeKey,
+          arrayBuffer: event.data,
+          mimeType: meta.mime_type || "audio/wav",
         });
         playNextInQueue();
         return;
@@ -397,6 +534,11 @@ export function useTranslationAudio(params: {
 
           case "translation_delivered":
             if (msg.latency) setLatestLatency(msg.latency);
+            if (msg.recipients === 0) {
+              showTransientNotice(
+                "Translated! Waiting for the other participant (make sure they selected the opposite language direction)."
+              );
+            }
             break;
 
           case "error":
@@ -426,6 +568,7 @@ export function useTranslationAudio(params: {
     setLatestLatency,
     addTranscript,
     setErrorBanner,
+    showTransientNotice,
   ]);
 
   const updateLanguages = useCallback(
@@ -457,13 +600,26 @@ export function useTranslationAudio(params: {
       unmountedRef.current = true;
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (heartbeatTimerRef.current) window.clearInterval(heartbeatTimerRef.current);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
+      if (currentSourceRef.current) {
+        try {
+          currentSourceRef.current.stop();
+        } catch {
+          // ignore
+        }
+        currentSourceRef.current = null;
+      }
       if (currentAudioElRef.current) {
         currentAudioElRef.current.pause();
         currentAudioElRef.current = null;
+      }
+      if (playbackAudioCtxRef.current) {
+        playbackAudioCtxRef.current.close().catch(() => undefined);
+        playbackAudioCtxRef.current = null;
       }
       stopMicCapture();
     };
@@ -478,5 +634,5 @@ export function useTranslationAudio(params: {
     }
   }, [microphoneEnabled, microphoneDeviceId, startMicCapture, stopMicCapture, flushUtterance]);
 
-  return { updateLanguages, flushUtterance };
+  return { updateLanguages, flushUtterance, unlockAudio };
 }

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   LiveKitRoom,
+  RoomAudioRenderer,
   VideoTrack,
   useLocalParticipant,
   useTracks,
@@ -191,6 +192,7 @@ const MeetingVideoStage = memo(function MeetingVideoStage() {
 });
 
 const MeetingControlsBar = memo(function MeetingControlsBar({
+  translationEnabled,
   micEnabled,
   cameraEnabled,
   speakerMuted,
@@ -200,6 +202,7 @@ const MeetingControlsBar = memo(function MeetingControlsBar({
   onLeave,
   onSwitchLanguage,
 }: {
+  translationEnabled: boolean;
   micEnabled: boolean;
   cameraEnabled: boolean;
   speakerMuted: boolean;
@@ -220,14 +223,25 @@ const MeetingControlsBar = memo(function MeetingControlsBar({
   const [screenSharing, setScreenSharing] = useState(false);
 
   // Skip initial mount so LiveKitRoom's `video={cameraEnabled}` does not trigger duplicate track churn
-  const didMountRef = useRef(false);
+  const didMountCamRef = useRef(false);
   useEffect(() => {
-    if (!didMountRef.current) {
-      didMountRef.current = true;
+    if (!didMountCamRef.current) {
+      didMountCamRef.current = true;
       return;
     }
     localParticipant.setCameraEnabled(cameraEnabled).catch(() => undefined);
   }, [cameraEnabled, localParticipant]);
+
+  // In Normal Call Mode ONLY, toggle LiveKit's direct microphone track
+  const didMountMicRef = useRef(false);
+  useEffect(() => {
+    if (translationEnabled) return;
+    if (!didMountMicRef.current) {
+      didMountMicRef.current = true;
+      return;
+    }
+    localParticipant.setMicrophoneEnabled(micEnabled).catch(() => undefined);
+  }, [micEnabled, translationEnabled, localParticipant]);
 
   const handleToggleScreenShare = async () => {
     try {
@@ -385,6 +399,8 @@ export function MeetingRoomPage() {
   const pushToTalkEnabled = useMeetingStore((s) => s.pushToTalkEnabled);
   const perfPanelOpen = useMeetingStore((s) => s.perfPanelOpen);
   const setPerfPanelOpen = useMeetingStore((s) => s.setPerfPanelOpen);
+  const audioBlocked = useMeetingStore((s) => s.audioBlocked);
+  const audioNotice = useMeetingStore((s) => s.audioNotice);
 
   const [lkToken, setLkToken] = useState<LiveKitTokenResponse | null>(null);
   const [lkError, setLkError] = useState<string | null>(null);
@@ -414,10 +430,12 @@ export function MeetingRoomPage() {
       });
   }, [meeting, participant]);
 
-  const { updateLanguages, flushUtterance } = useTranslationAudio({
-    meetingId: meeting?.id,
-    participantId: participant?.participant_id,
-    microphoneEnabled: micEnabled,
+  const translationEnabled = meeting?.configuration?.translation_enabled ?? true;
+
+  const { updateLanguages, flushUtterance, unlockAudio } = useTranslationAudio({
+    meetingId: translationEnabled ? meeting?.id : undefined,
+    participantId: translationEnabled ? participant?.participant_id : undefined,
+    microphoneEnabled: translationEnabled && micEnabled,
     microphoneDeviceId: devices.microphoneId,
     speakerDeviceId: devices.speakerId,
     speakerMuted,
@@ -518,9 +536,9 @@ export function MeetingRoomPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
-          <Badge variant="success" className="hidden whitespace-nowrap md:inline-flex">
+          <Badge variant={translationEnabled ? "success" : "default"} className="hidden whitespace-nowrap md:inline-flex">
             <ShieldCheck className="h-3 w-3" />
-            AI-Only Privacy
+            {translationEnabled ? "AI-Only Privacy" : "Normal Call · Direct Audio"}
           </Badge>
           <MeetingTimer />
           <Button
@@ -547,6 +565,31 @@ export function MeetingRoomPage() {
           <ThemeToggle />
         </div>
       </header>
+
+      {/* Autoplay Unlock Banner (Mobile Chrome / Safari) */}
+      {audioBlocked && (
+        <div className="mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs text-amber-300 sm:mx-4">
+          <span className="flex items-center gap-2 font-medium">
+            <Volume2 className="h-4 w-4 shrink-0" />
+            Browser blocked AI voice playback. Tap to enable audio.
+          </span>
+          <Button
+            size="sm"
+            variant="default"
+            className="h-7 shrink-0 px-3 text-xs"
+            onClick={unlockAudio}
+          >
+            Enable Audio
+          </Button>
+        </div>
+      )}
+
+      {/* Non-blocking delivery hint (e.g. opposite language direction mismatch) */}
+      {!audioBlocked && audioNotice && (
+        <div className="mx-3 mt-2.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-center text-xs text-primary sm:mx-4">
+          {audioNotice}
+        </div>
+      )}
 
       {/* Error Banner */}
       {(errorBanner || lkError) && (
@@ -575,15 +618,17 @@ export function MeetingRoomPage() {
             token={lkToken.token}
             serverUrl={lkToken.url}
             connect={true}
-            audio={false} /* CRITICAL: NEVER publish original microphone audio through LiveKit */
+            audio={translationEnabled ? false : micEnabled} /* AI mode: NEVER publish raw mic. Normal mode: direct voice. */
             video={cameraEnabled}
             options={LIVEKIT_ROOM_OPTIONS}
             className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden sm:gap-4"
             onError={handleLkError}
           >
+            {!translationEnabled && !speakerMuted && <RoomAudioRenderer />}
             <VideoStatsRunner />
             <MeetingVideoStage />
             <MeetingControlsBar
+              translationEnabled={translationEnabled}
               micEnabled={micEnabled}
               cameraEnabled={cameraEnabled}
               speakerMuted={speakerMuted}
@@ -626,13 +671,15 @@ export function MeetingRoomPage() {
           </div>
         )}
 
-        {/* Desktop sidebar */}
-        <div className="hidden lg:flex lg:h-full">
-          <LiveTranslationPanel />
-        </div>
+        {/* Desktop sidebar (AI Translation Mode only) */}
+        {translationEnabled && (
+          <div className="hidden lg:flex lg:h-full">
+            <LiveTranslationPanel />
+          </div>
+        )}
 
         {/* Mobile / Tablet slide-over drawer */}
-        {mobilePanelOpen && (
+        {translationEnabled && mobilePanelOpen && (
           <div className="fixed inset-0 z-40 flex justify-end bg-black/55 backdrop-blur-sm lg:hidden">
             <div className="h-full w-full max-w-sm p-2.5 sm:p-3">
               <LiveTranslationPanel onClose={() => setMobilePanelOpen(false)} />

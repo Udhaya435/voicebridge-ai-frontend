@@ -37,6 +37,8 @@ interface MeetingState {
   wsRttMs: number | null;
   videoStats: VideoPerfStats | null;
   perfPanelOpen: boolean;
+  audioBlocked: boolean;
+  audioNotice: string | null;
 
   toggleTheme: () => void;
   setSession: (meeting: Meeting, participant: Participant) => void;
@@ -56,6 +58,8 @@ interface MeetingState {
   setWsRttMs: (ms: number | null) => void;
   setVideoStats: (stats: VideoPerfStats | null) => void;
   setPerfPanelOpen: (open: boolean) => void;
+  setAudioBlocked: (blocked: boolean) => void;
+  setAudioNotice: (notice: string | null) => void;
 }
 
 export const useMeetingStore = create<MeetingState>((set) => ({
@@ -83,6 +87,8 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   wsRttMs: null,
   videoStats: null,
   perfPanelOpen: false,
+  audioBlocked: false,
+  audioNotice: null,
 
   toggleTheme: () =>
     set((state) => {
@@ -138,4 +144,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setWsRttMs: (wsRttMs) => set({ wsRttMs }),
   setVideoStats: (videoStats) => set({ videoStats }),
   setPerfPanelOpen: (perfPanelOpen) => set({ perfPanelOpen }),
+  setAudioBlocked: (audioBlocked) => set({ audioBlocked }),
+  setAudioNotice: (audioNotice) => set({ audioNotice }),
 }));
