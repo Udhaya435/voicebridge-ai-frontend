@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   LiveKitRoom,
@@ -7,7 +7,7 @@ import {
   useTracks,
   useConnectionState,
 } from "@livekit/components-react";
-import { Track, ConnectionState } from "livekit-client";
+import { Track, ConnectionState, VideoPresets, type RoomOptions } from "livekit-client";
 import {
   AlertCircle,
   Camera,
@@ -15,6 +15,7 @@ import {
   Check,
   Clock,
   Copy,
+  Gauge,
   Hand,
   Mic,
   MicOff,
@@ -31,13 +32,34 @@ import {
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LiveTranslationPanel } from "@/components/LiveTranslationPanel";
+import { PerformancePanel } from "@/components/PerformancePanel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api, ApiError } from "@/services/api";
 import { useMeetingStore } from "@/stores/meetingStore";
 import { useTranslationAudio } from "@/hooks/useTranslationAudio";
+import { useVideoOptimization } from "@/hooks/useVideoOptimization";
 import { formatDuration, languageLabel } from "@/utils/meeting";
 import type { LiveKitTokenResponse, SupportedLanguage } from "@/types/meeting";
+
+// Memoized outside component so <LiveKitRoom> never reconnects on React re-renders
+const LIVEKIT_ROOM_OPTIONS: RoomOptions = {
+  adaptiveStream: true,
+  dynacast: true,
+  videoCaptureDefaults: {
+    resolution: VideoPresets.h720.resolution,
+    frameRate: 30,
+  },
+  publishDefaults: {
+    simulcast: true,
+    videoSimulcastLayers: [VideoPresets.h360, VideoPresets.h540],
+    videoEncoding: {
+      maxBitrate: 1_500_000,
+      maxFramerate: 30,
+    },
+    stopMicTrackOnMute: false,
+  },
+};
 
 const DIRECTION_OPTIONS = [
   { value: "tanglish->en", label: "Tanglish → English" },
@@ -53,14 +75,65 @@ const DIRECTION_OPTIONS = [
   { value: "en->kn", label: "English → Kannada" },
 ] as const;
 
-function MeetingVideoStage() {
-  const { captionsEnabled, transcripts } = useMeetingStore();
+/** Isolated timer so the 1-second tick NEVER re-renders LiveKit video tracks. */
+const MeetingTimer = memo(function MeetingTimer() {
+  const [duration, setDuration] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setDuration((d) => d + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+      <Clock className="h-3 w-3" />
+      {formatDuration(duration)}
+    </span>
+  );
+});
+
+/** Isolated live caption overlay so incoming transcripts NEVER re-render <VideoTrack>. */
+const LiveSubtitlesOverlay = memo(function LiveSubtitlesOverlay() {
+  const captionsEnabled = useMeetingStore((s) => s.captionsEnabled);
+  const latestCaption = useMeetingStore((s) =>
+    s.transcripts.length > 0 ? s.transcripts[s.transcripts.length - 1] : null
+  );
+
+  if (!captionsEnabled || !latestCaption) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-3 bottom-28 z-10 flex justify-center sm:inset-x-6 sm:bottom-6">
+      <div className="max-w-xl rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-center text-white shadow-2xl backdrop-blur-md">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+          {latestCaption.speakerName}
+        </p>
+        <p className="mt-0.5 text-xs leading-snug sm:text-sm">{latestCaption.text}</p>
+      </div>
+    </div>
+  );
+});
+
+/** Isolated transcript count badge for mobile drawer button. */
+const MobileTranscriptBadge = memo(function MobileTranscriptBadge() {
+  const count = useMeetingStore((s) => s.transcripts.length);
+  if (count === 0) return null;
+  return (
+    <span className="ml-0.5 rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">
+      {count}
+    </span>
+  );
+});
+
+/** Runs WebRTC getStats() monitoring & automatic video quality adaptation inside LiveKitRoom. */
+function VideoStatsRunner() {
+  useVideoOptimization();
+  return null;
+}
+
+const MeetingVideoStage = memo(function MeetingVideoStage() {
   const tracks = useTracks(
     [
-      { source: Track.Source.Camera, withPlaceholder: true },
+      { source: Track.Source.Camera, withPlaceholder: false },
       { source: Track.Source.ScreenShare, withPlaceholder: false },
     ],
-    { onlySubscribed: false }
+    { onlySubscribed: true }
   );
 
   const remoteTracks = tracks.filter((t) => !t.participant.isLocal);
@@ -68,14 +141,10 @@ function MeetingVideoStage() {
     (t) => t.participant.isLocal && t.source === Track.Source.Camera
   );
   const screenShareTrack = tracks.find((t) => t.source === Track.Source.ScreenShare);
-
   const primaryRemote = screenShareTrack ?? remoteTracks[0];
-  const latestCaption =
-    transcripts.length > 0 ? transcripts[transcripts.length - 1] : null;
 
   return (
     <div className="relative flex-1 overflow-hidden rounded-2xl border border-border bg-secondary/40 shadow-inner">
-      {/* Remote participant / screen share */}
       {primaryRemote && primaryRemote.publication?.track ? (
         <VideoTrack trackRef={primaryRemote} className="h-full w-full object-cover" />
       ) : (
@@ -85,8 +154,8 @@ function MeetingVideoStage() {
           </div>
           <p className="font-display text-base font-bold">Waiting for the other participant</p>
           <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Share the meeting link above. Their HD video appears here and you will hear only their
-            AI-translated voice.
+            Share the meeting link above. Adaptive HD video appears here and you will hear only
+            their AI-translated voice.
           </p>
         </div>
       )}
@@ -98,17 +167,7 @@ function MeetingVideoStage() {
         </div>
       )}
 
-      {/* Live Subtitles Overlay */}
-      {captionsEnabled && latestCaption && (
-        <div className="pointer-events-none absolute inset-x-3 bottom-28 z-10 flex justify-center sm:inset-x-6 sm:bottom-6">
-          <div className="max-w-xl rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-center text-white shadow-2xl backdrop-blur-md">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-              {latestCaption.speakerName}
-            </p>
-            <p className="mt-0.5 text-xs leading-snug sm:text-sm">{latestCaption.text}</p>
-          </div>
-        </div>
-      )}
+      <LiveSubtitlesOverlay />
 
       {/* Local video PiP */}
       <div className="absolute bottom-3 right-3 h-24 w-32 overflow-hidden rounded-xl border border-white/15 bg-card shadow-2xl sm:bottom-4 sm:right-4 sm:h-32 sm:w-44 lg:h-36 lg:w-52">
@@ -129,9 +188,9 @@ function MeetingVideoStage() {
       </div>
     </div>
   );
-}
+});
 
-function MeetingControlsBar({
+const MeetingControlsBar = memo(function MeetingControlsBar({
   micEnabled,
   cameraEnabled,
   speakerMuted,
@@ -152,15 +211,23 @@ function MeetingControlsBar({
 }) {
   const { localParticipant } = useLocalParticipant();
   const connectionState = useConnectionState();
-  const {
-    inputLanguage,
-    outputLanguage,
-    captionsEnabled,
-    setCaptionsEnabled,
-    pushToTalkEnabled,
-    setPushToTalkEnabled,
-  } = useMeetingStore();
+  const inputLanguage = useMeetingStore((s) => s.inputLanguage);
+  const outputLanguage = useMeetingStore((s) => s.outputLanguage);
+  const captionsEnabled = useMeetingStore((s) => s.captionsEnabled);
+  const setCaptionsEnabled = useMeetingStore((s) => s.setCaptionsEnabled);
+  const pushToTalkEnabled = useMeetingStore((s) => s.pushToTalkEnabled);
+  const setPushToTalkEnabled = useMeetingStore((s) => s.setPushToTalkEnabled);
   const [screenSharing, setScreenSharing] = useState(false);
+
+  // Skip initial mount so LiveKitRoom's `video={cameraEnabled}` does not trigger duplicate track churn
+  const didMountRef = useRef(false);
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    localParticipant.setCameraEnabled(cameraEnabled).catch(() => undefined);
+  }, [cameraEnabled, localParticipant]);
 
   const handleToggleScreenShare = async () => {
     try {
@@ -172,13 +239,8 @@ function MeetingControlsBar({
     }
   };
 
-  useEffect(() => {
-    localParticipant.setCameraEnabled(cameraEnabled).catch(() => undefined);
-  }, [cameraEnabled, localParticipant]);
-
   return (
     <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2.5 shadow-lg shadow-black/10 backdrop-blur sm:justify-between sm:gap-3 sm:px-4">
-      {/* Left status + desktop selector */}
       <div className="hidden items-center gap-2.5 md:flex">
         <Badge
           variant={
@@ -210,7 +272,6 @@ function MeetingControlsBar({
         </select>
       </div>
 
-      {/* Floating pill center dock */}
       <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-secondary/50 p-1 sm:gap-2">
         <Button
           size="icon"
@@ -286,7 +347,6 @@ function MeetingControlsBar({
         </Button>
       </div>
 
-      {/* Right mobile selector / desktop speaking label */}
       <div className="flex w-full items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground md:w-auto md:border-0 md:pt-0">
         <select
           value={`${inputLanguage}->${outputLanguage}`}
@@ -309,30 +369,28 @@ function MeetingControlsBar({
       </div>
     </div>
   );
-}
+});
 
 export function MeetingRoomPage() {
   const { meetingCode = "" } = useParams();
   const navigate = useNavigate();
 
-  const {
-    meeting,
-    participant,
-    devices,
-    errorBanner,
-    setErrorBanner,
-    setLanguages,
-    clearSession,
-    pushToTalkEnabled,
-    transcripts,
-  } = useMeetingStore();
+  const meeting = useMeetingStore((s) => s.meeting);
+  const participant = useMeetingStore((s) => s.participant);
+  const devices = useMeetingStore((s) => s.devices);
+  const errorBanner = useMeetingStore((s) => s.errorBanner);
+  const setErrorBanner = useMeetingStore((s) => s.setErrorBanner);
+  const setLanguages = useMeetingStore((s) => s.setLanguages);
+  const clearSession = useMeetingStore((s) => s.clearSession);
+  const pushToTalkEnabled = useMeetingStore((s) => s.pushToTalkEnabled);
+  const perfPanelOpen = useMeetingStore((s) => s.perfPanelOpen);
+  const setPerfPanelOpen = useMeetingStore((s) => s.setPerfPanelOpen);
 
   const [lkToken, setLkToken] = useState<LiveKitTokenResponse | null>(null);
   const [lkError, setLkError] = useState<string | null>(null);
   const [micEnabled, setMicEnabled] = useState(devices.microphoneEnabled);
   const [cameraEnabled, setCameraEnabled] = useState(devices.cameraEnabled);
   const [speakerMuted, setSpeakerMuted] = useState(false);
-  const [duration, setDuration] = useState(0);
   const [copied, setCopied] = useState(false);
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
@@ -355,11 +413,6 @@ export function MeetingRoomPage() {
         );
       });
   }, [meeting, participant]);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setDuration((d) => d + 1), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const { updateLanguages, flushUtterance } = useTranslationAudio({
     meetingId: meeting?.id,
@@ -398,24 +451,42 @@ export function MeetingRoomPage() {
     };
   }, [pushToTalkEnabled, flushUtterance]);
 
-  const handleCopyInvite = async () => {
+  const handleCopyInvite = useCallback(async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/join/${meetingCode}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
+  }, [meetingCode]);
 
-  const handleSwitchLanguage = (input: SupportedLanguage, output: SupportedLanguage) => {
-    setLanguages(input, output);
-    updateLanguages(input, output);
-  };
+  const handleToggleMic = useCallback(() => setMicEnabled((v) => !v), []);
+  const handleToggleCamera = useCallback(() => setCameraEnabled((v) => !v), []);
+  const handleToggleSpeaker = useCallback(() => setSpeakerMuted((v) => !v), []);
 
-  const handleLeave = async () => {
+  const handleSwitchLanguage = useCallback(
+    (input: SupportedLanguage, output: SupportedLanguage) => {
+      setLanguages(input, output);
+      updateLanguages(input, output);
+    },
+    [setLanguages, updateLanguages]
+  );
+
+  const handleLeave = useCallback(async () => {
     if (meeting && participant) {
       await api.leaveMeeting(meeting.meeting_code, participant.participant_id).catch(() => undefined);
     }
     clearSession();
     navigate("/");
-  };
+  }, [meeting, participant, clearSession, navigate]);
+
+  const handleLkError = useCallback(
+    (err: Error) => {
+      setErrorBanner({
+        code: "LIVEKIT_ERROR",
+        message: `LiveKit connection issue: ${err.message}`,
+        timestamp: Date.now(),
+      });
+    },
+    [setErrorBanner]
+  );
 
   if (!meeting || !participant) return null;
 
@@ -446,15 +517,21 @@ export function MeetingRoomPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
           <Badge variant="success" className="hidden whitespace-nowrap md:inline-flex">
             <ShieldCheck className="h-3 w-3" />
             AI-Only Privacy
           </Badge>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-            <Clock className="h-3 w-3" />
-            {formatDuration(duration)}
-          </span>
+          <MeetingTimer />
+          <Button
+            variant={perfPanelOpen ? "default" : "ghost"}
+            size="icon"
+            onClick={() => setPerfPanelOpen(!perfPanelOpen)}
+            title="Toggle real-time performance monitor"
+            aria-label="Toggle performance monitor"
+          >
+            <Gauge className="h-4 w-4" />
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -464,11 +541,7 @@ export function MeetingRoomPage() {
           >
             <MessageSquareText className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Live AI</span>
-            {transcripts.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
-                {transcripts.length}
-              </span>
-            )}
+            <MobileTranscriptBadge />
           </Button>
           <ThemeToggle />
         </div>
@@ -503,23 +576,19 @@ export function MeetingRoomPage() {
             connect={true}
             audio={false} /* CRITICAL: NEVER publish original microphone audio through LiveKit */
             video={cameraEnabled}
+            options={LIVEKIT_ROOM_OPTIONS}
             className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden sm:gap-4"
-            onError={(err) =>
-              setErrorBanner({
-                code: "LIVEKIT_ERROR",
-                message: `LiveKit connection issue: ${err.message}`,
-                timestamp: Date.now(),
-              })
-            }
+            onError={handleLkError}
           >
+            <VideoStatsRunner />
             <MeetingVideoStage />
             <MeetingControlsBar
               micEnabled={micEnabled}
               cameraEnabled={cameraEnabled}
               speakerMuted={speakerMuted}
-              onToggleMic={() => setMicEnabled((v) => !v)}
-              onToggleCamera={() => setCameraEnabled((v) => !v)}
-              onToggleSpeaker={() => setSpeakerMuted((v) => !v)}
+              onToggleMic={handleToggleMic}
+              onToggleCamera={handleToggleCamera}
+              onToggleSpeaker={handleToggleSpeaker}
               onLeave={handleLeave}
               onSwitchLanguage={handleSwitchLanguage}
             />
@@ -536,7 +605,7 @@ export function MeetingRoomPage() {
                 size="icon"
                 variant={micEnabled ? "secondary" : "destructive"}
                 className="h-11 w-11 rounded-full"
-                onClick={() => setMicEnabled((v) => !v)}
+                onClick={handleToggleMic}
               >
                 {micEnabled ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
               </Button>
@@ -544,7 +613,7 @@ export function MeetingRoomPage() {
                 size="icon"
                 variant={speakerMuted ? "destructive" : "secondary"}
                 className="h-11 w-11 rounded-full"
-                onClick={() => setSpeakerMuted((v) => !v)}
+                onClick={handleToggleSpeaker}
               >
                 {speakerMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
               </Button>
@@ -569,6 +638,8 @@ export function MeetingRoomPage() {
             </div>
           </div>
         )}
+
+        <PerformancePanel />
       </main>
     </div>
   );

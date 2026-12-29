@@ -71,10 +71,27 @@ export interface HealthResponse {
 }
 
 export interface PipelineLatency {
+  capture_ms?: number;
+  ws_tx_ms?: number;
   stt_ms: number;
   translation_ms: number;
   tts_ms: number;
   total_ms: number;
+}
+
+export type VideoQualityTier = "high" | "medium" | "low";
+
+export interface VideoPerfStats {
+  resolution: string;
+  fps: number;
+  incomingBitrateKbps: number;
+  outgoingBitrateKbps: number;
+  packetLossPct: number;
+  jitterMs: number;
+  rttMs: number;
+  qualityTier: VideoQualityTier;
+  connectionQuality: string;
+  wsRttMs: number | null;
 }
 
 export interface TranscriptEntry {

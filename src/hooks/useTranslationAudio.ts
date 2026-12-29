@@ -4,11 +4,12 @@
  * CRITICAL AUDIO PRIVACY ARCHITECTURE:
  * 1. Captures the user's microphone locally via getUserMedia().
  * 2. NEVER attaches or publishes the original microphone track to LiveKit.
- * 3. Streams downsampled 16kHz PCM16 chunks strictly to our backend WebSocket
- *    `/ws/translation/{meetingId}/{participantId}`.
- * 4. Receives ONLY AI-generated translated WAV audio bytes intended for this participant.
- * 5. Gates microphone capture while playing translated TTS audio to prevent echo/feedback loops.
- * 6. Deduplicates utterance IDs and plays translated audio clips sequentially via a queue.
+ * 3. Batches downsampled 16kHz PCM16 audio into ~250ms chunks with client-side
+ *    silence gating (0 bytes/sec sent during silence) to protect CPU and bandwidth.
+ * 4. Sends chunks strictly to `/ws/translation/{meetingId}/{participantId}` with
+ *    backpressure guard (`ws.bufferedAmount`) and heartbeat RTT monitoring.
+ * 5. Gates microphone capture while playing translated TTS audio to prevent feedback.
+ * 6. Deduplicates utterance IDs and plays translated WAV audio sequentially via a queue.
  * 7. NEVER plays original audio as a fallback if translation or TTS fails.
  */
 import { useCallback, useEffect, useRef } from "react";
@@ -32,29 +33,44 @@ interface QueuedPlayback {
   blob: Blob;
 }
 
-function downsampleToInt16(
+const TARGET_SAMPLE_RATE = 16000;
+const BATCH_SAMPLES = 4000; // 250ms @ 16kHz mono
+const SILENCE_RMS_THRESHOLD = 0.008;
+const SILENCE_HANGOVER_MS = 850;
+const MAX_WS_BUFFERED_BYTES = 262_144; // 256 KB backpressure guard
+const HEARTBEAT_INTERVAL_MS = 12_000;
+
+function downsampleToInt16AndRms(
   float32: Float32Array,
-  inputSampleRate: number,
-  targetSampleRate = 16000
-): ArrayBuffer {
-  if (inputSampleRate === targetSampleRate) {
-    const out = new Int16Array(float32.length);
-    for (let i = 0; i < float32.length; i++) {
+  inputSampleRate: number
+): { samples: Int16Array; rms: number } {
+  const ratio = inputSampleRate / TARGET_SAMPLE_RATE;
+  const newLength = inputSampleRate === TARGET_SAMPLE_RATE
+    ? float32.length
+    : Math.max(1, Math.round(float32.length / ratio));
+
+  const out = new Int16Array(newLength);
+  let sumSq = 0;
+
+  if (inputSampleRate === TARGET_SAMPLE_RATE) {
+    for (let i = 0; i < newLength; i++) {
       const s = Math.max(-1, Math.min(1, float32[i]));
+      sumSq += s * s;
       out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
     }
-    return out.buffer;
+  } else {
+    for (let i = 0; i < newLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(float32.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let acc = 0;
+      for (let j = start; j < end; j++) acc += float32[j];
+      const s = Math.max(-1, Math.min(1, acc / (end - start)));
+      sumSq += s * s;
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
   }
 
-  const ratio = inputSampleRate / targetSampleRate;
-  const newLength = Math.round(float32.length / ratio);
-  const out = new Int16Array(newLength);
-  for (let i = 0; i < newLength; i++) {
-    const offset = Math.min(Math.floor(i * ratio), float32.length - 1);
-    const s = Math.max(-1, Math.min(1, float32[offset]));
-    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-  }
-  return out.buffer;
+  return { samples: out, rms: Math.sqrt(sumSq / newLength) };
 }
 
 export function useTranslationAudio(params: {
@@ -74,15 +90,14 @@ export function useTranslationAudio(params: {
     speakerMuted,
   } = params;
 
-  const {
-    setWsConnected,
-    setProcessingStage,
-    setIsPlayingTranslatedAudio,
-    setLatestLatency,
-    addTranscript,
-    setErrorBanner,
-    playbackRate,
-  } = useMeetingStore();
+  const setWsConnected = useMeetingStore((s) => s.setWsConnected);
+  const setProcessingStage = useMeetingStore((s) => s.setProcessingStage);
+  const setIsPlayingTranslatedAudio = useMeetingStore((s) => s.setIsPlayingTranslatedAudio);
+  const setLatestLatency = useMeetingStore((s) => s.setLatestLatency);
+  const addTranscript = useMeetingStore((s) => s.addTranscript);
+  const setErrorBanner = useMeetingStore((s) => s.setErrorBanner);
+  const setWsRttMs = useMeetingStore((s) => s.setWsRttMs);
+  const playbackRate = useMeetingStore((s) => s.playbackRate);
 
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -98,12 +113,27 @@ export function useTranslationAudio(params: {
   const playbackRateRef = useRef(playbackRate);
   const currentAudioElRef = useRef<HTMLAudioElement | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const heartbeatTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef(0);
   const unmountedRef = useRef(false);
+
+  // Batching & silence gate state
+  const pcmBatchRef = useRef<Int16Array>(new Int16Array(0));
+  const lastVoiceTsRef = useRef<number>(0);
 
   micEnabledRef.current = microphoneEnabled;
   speakerMutedRef.current = speakerMuted;
   speakerDeviceIdRef.current = speakerDeviceId;
   playbackRateRef.current = playbackRate;
+
+  const flushPcmBatch = useCallback(() => {
+    const ws = wsRef.current;
+    const batch = pcmBatchRef.current;
+    pcmBatchRef.current = new Int16Array(0);
+    if (!batch.length || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > MAX_WS_BUFFERED_BYTES) return; // Backpressure guard
+    ws.send(batch.buffer);
+  }, []);
 
   const playNextInQueue = useCallback(async () => {
     if (isPlayingRef.current || playbackQueueRef.current.length === 0) return;
@@ -116,6 +146,9 @@ export function useTranslationAudio(params: {
       return;
     }
     playedIdsRef.current.add(item.utteranceId);
+    if (playedIdsRef.current.size > 500) {
+      playedIdsRef.current.clear();
+    }
 
     if (speakerMutedRef.current) {
       playNextInQueue();
@@ -130,7 +163,6 @@ export function useTranslationAudio(params: {
     audio.playbackRate = playbackRateRef.current;
     currentAudioElRef.current = audio;
 
-    // Route output to chosen speaker device if browser supports setSinkId
     const sinkCapable = audio as HTMLAudioElement & {
       setSinkId?: (id: string) => Promise<void>;
     };
@@ -163,6 +195,7 @@ export function useTranslationAudio(params: {
   }, [setIsPlayingTranslatedAudio]);
 
   const stopMicCapture = useCallback(() => {
+    flushPcmBatch();
     if (processorRef.current) {
       processorRef.current.disconnect();
       processorRef.current.onaudioprocess = null;
@@ -176,7 +209,7 @@ export function useTranslationAudio(params: {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
-  }, []);
+  }, [flushPcmBatch]);
 
   const startMicCapture = useCallback(async () => {
     stopMicCapture();
@@ -190,6 +223,7 @@ export function useTranslationAudio(params: {
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
+          sampleRate: 16000,
         },
         video: false,
       });
@@ -200,10 +234,12 @@ export function useTranslationAudio(params: {
       }
 
       streamRef.current = stream;
-      const ctx = new AudioContext();
+      // Prefer 16kHz AudioContext directly so downsampling overhead drops to near-zero
+      const ctx = new AudioContext({ sampleRate: 16000 });
       audioCtxRef.current = ctx;
 
       const source = ctx.createMediaStreamSource(stream);
+      // Larger buffer (4096 @ 16kHz = 256ms) cuts main-thread callback rate from 11.6Hz to 3.9Hz
       const processor = ctx.createScriptProcessor(4096, 1, 1);
       processorRef.current = processor;
 
@@ -215,11 +251,29 @@ export function useTranslationAudio(params: {
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
         const inputData = event.inputBuffer.getChannelData(0);
-        const pcm16 = downsampleToInt16(inputData, ctx.sampleRate, 16000);
-        ws.send(pcm16);
+        const { samples, rms } = downsampleToInt16AndRms(inputData, ctx.sampleRate);
+        const now = performance.now();
+
+        if (rms >= SILENCE_RMS_THRESHOLD) {
+          lastVoiceTsRef.current = now;
+        }
+        // Client-side silence gate: do not transmit endless silence frames
+        if (now - lastVoiceTsRef.current > SILENCE_HANGOVER_MS) {
+          return;
+        }
+
+        // Append into ~250ms batch
+        const prev = pcmBatchRef.current;
+        const merged = new Int16Array(prev.length + samples.length);
+        merged.set(prev, 0);
+        merged.set(samples, prev.length);
+        pcmBatchRef.current = merged;
+
+        if (pcmBatchRef.current.length >= BATCH_SAMPLES) {
+          flushPcmBatch();
+        }
       };
 
-      // Route through a silent gain node so script processor runs without local playback
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
       source.connect(processor);
@@ -236,7 +290,7 @@ export function useTranslationAudio(params: {
         timestamp: Date.now(),
       });
     }
-  }, [microphoneEnabled, microphoneDeviceId, stopMicCapture, setErrorBanner]);
+  }, [microphoneEnabled, microphoneDeviceId, stopMicCapture, flushPcmBatch, setErrorBanner]);
 
   const connectWebSocket = useCallback(() => {
     if (!meetingId || !participantId || unmountedRef.current) return;
@@ -247,14 +301,28 @@ export function useTranslationAudio(params: {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      reconnectAttemptRef.current = 0;
       setWsConnected(true);
+      if (heartbeatTimerRef.current) window.clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping", client_ts: Date.now() }));
+        }
+      }, HEARTBEAT_INTERVAL_MS);
     };
 
     ws.onclose = () => {
       setWsConnected(false);
+      setWsRttMs(null);
       setProcessingStage("idle");
+      if (heartbeatTimerRef.current) {
+        window.clearInterval(heartbeatTimerRef.current);
+        heartbeatTimerRef.current = null;
+      }
       if (!unmountedRef.current) {
-        reconnectTimerRef.current = window.setTimeout(connectWebSocket, 2500);
+        const delay = Math.min(10000, 1500 * Math.pow(1.6, reconnectAttemptRef.current));
+        reconnectAttemptRef.current += 1;
+        reconnectTimerRef.current = window.setTimeout(connectWebSocket, delay);
       }
     };
 
@@ -262,7 +330,7 @@ export function useTranslationAudio(params: {
       setWsConnected(false);
       setErrorBanner({
         code: "WS_CONNECTION_ERROR",
-        message: "Lost connection to the AI translation service. Reconnecting...",
+        message: "Translation connection interrupted. Reconnecting...",
         originalAudioBlocked: true,
         timestamp: Date.now(),
       });
@@ -287,6 +355,12 @@ export function useTranslationAudio(params: {
       try {
         const msg = JSON.parse(event.data);
         switch (msg.type) {
+          case "pong":
+            if (typeof msg.client_ts === "number") {
+              setWsRttMs(Math.max(0, Math.round(Date.now() - msg.client_ts)));
+            }
+            break;
+
           case "processing_status":
             setProcessingStage(msg.stage ?? "idle");
             break;
@@ -347,6 +421,7 @@ export function useTranslationAudio(params: {
     participantId,
     playNextInQueue,
     setWsConnected,
+    setWsRttMs,
     setProcessingStage,
     setLatestLatency,
     addTranscript,
@@ -369,19 +444,19 @@ export function useTranslationAudio(params: {
   );
 
   const flushUtterance = useCallback(() => {
+    flushPcmBatch();
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "flush" }));
     }
-  }, []);
+  }, [flushPcmBatch]);
 
   useEffect(() => {
     unmountedRef.current = false;
     connectWebSocket();
     return () => {
       unmountedRef.current = true;
-      if (reconnectTimerRef.current) {
-        window.clearTimeout(reconnectTimerRef.current);
-      }
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (heartbeatTimerRef.current) window.clearInterval(heartbeatTimerRef.current);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;

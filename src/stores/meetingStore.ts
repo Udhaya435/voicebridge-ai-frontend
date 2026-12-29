@@ -7,6 +7,7 @@ import type {
   ProcessingStage,
   SupportedLanguage,
   TranscriptEntry,
+  VideoPerfStats,
 } from "@/types/meeting";
 
 interface DeviceSelection {
@@ -33,6 +34,9 @@ interface MeetingState {
   captionsEnabled: boolean;
   playbackRate: number;
   pushToTalkEnabled: boolean;
+  wsRttMs: number | null;
+  videoStats: VideoPerfStats | null;
+  perfPanelOpen: boolean;
 
   toggleTheme: () => void;
   setSession: (meeting: Meeting, participant: Participant) => void;
@@ -49,6 +53,9 @@ interface MeetingState {
   setCaptionsEnabled: (enabled: boolean) => void;
   setPlaybackRate: (rate: number) => void;
   setPushToTalkEnabled: (enabled: boolean) => void;
+  setWsRttMs: (ms: number | null) => void;
+  setVideoStats: (stats: VideoPerfStats | null) => void;
+  setPerfPanelOpen: (open: boolean) => void;
 }
 
 export const useMeetingStore = create<MeetingState>((set) => ({
@@ -73,6 +80,9 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   captionsEnabled: true,
   playbackRate: 1.0,
   pushToTalkEnabled: false,
+  wsRttMs: null,
+  videoStats: null,
+  perfPanelOpen: false,
 
   toggleTheme: () =>
     set((state) => {
@@ -125,4 +135,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setCaptionsEnabled: (captionsEnabled) => set({ captionsEnabled }),
   setPlaybackRate: (playbackRate) => set({ playbackRate }),
   setPushToTalkEnabled: (pushToTalkEnabled) => set({ pushToTalkEnabled }),
+  setWsRttMs: (wsRttMs) => set({ wsRttMs }),
+  setVideoStats: (videoStats) => set({ videoStats }),
+  setPerfPanelOpen: (perfPanelOpen) => set({ perfPanelOpen }),
 }));
