@@ -83,8 +83,8 @@ const MeetingTimer = memo(function MeetingTimer() {
     return () => window.clearInterval(id);
   }, []);
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-      <Clock className="h-3 w-3" />
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary/40 px-2 py-1 font-mono text-[10px] text-muted-foreground sm:px-2.5 sm:text-[11px]">
+      <Clock className="h-3 w-3 shrink-0" />
       {formatDuration(duration)}
     </span>
   );
@@ -99,8 +99,8 @@ const LiveSubtitlesOverlay = memo(function LiveSubtitlesOverlay() {
 
   if (!captionsEnabled || !latestCaption) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-28 z-10 flex justify-center sm:inset-x-6 sm:bottom-6">
-      <div className="max-w-xl rounded-xl border border-white/15 bg-black/75 px-4 py-2 text-center text-white shadow-2xl backdrop-blur-md">
+    <div className="pointer-events-none absolute inset-x-3 bottom-32 z-10 flex justify-center sm:inset-x-6 sm:bottom-6">
+      <div className="max-w-[90%] rounded-xl border border-white/15 bg-black/75 px-3.5 py-2 text-center text-white shadow-2xl backdrop-blur-md sm:max-w-xl sm:px-4">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
           {latestCaption.speakerName}
         </p>
@@ -493,31 +493,31 @@ export function MeetingRoomPage() {
   return (
     <div className="flex h-[100dvh] flex-col bg-background text-foreground">
       {/* Top Studio Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/85 px-3 backdrop-blur-md sm:px-4">
-        <div className="flex items-center gap-2 sm:gap-3">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-border/80 bg-card/85 px-2.5 backdrop-blur-md sm:gap-2 sm:px-4">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Logo compact className="sm:hidden" />
           <Logo className="hidden sm:flex" />
           <button
             type="button"
             onClick={handleCopyInvite}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/50 px-2.5 py-1 font-mono text-[11px] font-medium transition-colors hover:bg-secondary"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary/50 px-2 py-1 font-mono text-[10px] font-medium transition-colors hover:bg-secondary sm:gap-1.5 sm:px-2.5 sm:text-[11px]"
             title="Copy shareable invite link"
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 text-emerald-500" />
+                <Check className="h-3 w-3 shrink-0 text-emerald-500" />
                 <span className="text-emerald-500">Copied</span>
               </>
             ) : (
               <>
                 <span>{meeting.meeting_code}</span>
-                <Copy className="h-3 w-3 text-muted-foreground" />
+                <Copy className="hidden h-3 w-3 shrink-0 text-muted-foreground xs:inline sm:inline" />
               </>
             )}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           <Badge variant="success" className="hidden whitespace-nowrap md:inline-flex">
             <ShieldCheck className="h-3 w-3" />
             AI-Only Privacy
@@ -526,6 +526,7 @@ export function MeetingRoomPage() {
           <Button
             variant={perfPanelOpen ? "default" : "ghost"}
             size="icon"
+            className="h-8 w-8 sm:h-9 sm:w-9"
             onClick={() => setPerfPanelOpen(!perfPanelOpen)}
             title="Toggle real-time performance monitor"
             aria-label="Toggle performance monitor"
@@ -535,7 +536,7 @@ export function MeetingRoomPage() {
           <Button
             variant="outline"
             size="sm"
-            className="relative lg:hidden"
+            className="relative h-8 px-2 lg:hidden sm:h-9 sm:px-3"
             onClick={() => setMobilePanelOpen((v) => !v)}
             aria-label="Toggle live translation panel"
           >

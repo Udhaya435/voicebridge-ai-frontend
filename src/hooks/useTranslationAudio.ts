@@ -35,8 +35,8 @@ interface QueuedPlayback {
 
 const TARGET_SAMPLE_RATE = 16000;
 const BATCH_SAMPLES = 4000; // 250ms @ 16kHz mono
-const SILENCE_RMS_THRESHOLD = 0.008;
-const SILENCE_HANGOVER_MS = 850;
+const SILENCE_RMS_THRESHOLD = 0.02;
+const SILENCE_HANGOVER_MS = 950;
 const MAX_WS_BUFFERED_BYTES = 262_144; // 256 KB backpressure guard
 const HEARTBEAT_INTERVAL_MS = 12_000;
 
