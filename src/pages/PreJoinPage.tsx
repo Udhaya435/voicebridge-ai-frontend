@@ -149,6 +149,7 @@ export function PreJoinPage() {
   }, []);
 
   const [inLang, outLang] = direction.split("->") as [SupportedLanguage, SupportedLanguage];
+  const translationEnabled = meeting?.configuration?.translation_enabled ?? true;
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,20 +191,22 @@ export function PreJoinPage() {
   return (
     <div className="hero-surface min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-2 sm:gap-3">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
             <Button
               variant="ghost"
               size="icon"
+              className="shrink-0"
               onClick={() => navigate("/")}
               aria-label="Back to dashboard"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <Logo />
+            <Logo compact className="sm:hidden" />
+            <Logo className="hidden sm:flex" />
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Badge variant="outline" className="font-mono text-[11px]">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap font-mono text-[10px] sm:text-[11px]">
               {meetingCode}
             </Badge>
             <ThemeToggle />
@@ -235,11 +238,17 @@ export function PreJoinPage() {
 
               <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 sm:p-4">
                 <Badge
-                  variant="success"
-                  className="border-emerald-500/40 bg-black/60 text-emerald-300 backdrop-blur-md"
+                  variant={translationEnabled ? "success" : "default"}
+                  className={
+                    translationEnabled
+                      ? "border-emerald-500/40 bg-black/60 text-emerald-300 backdrop-blur-md"
+                      : "border-primary/40 bg-black/60 text-indigo-200 backdrop-blur-md"
+                  }
                 >
                   <ShieldCheck className="h-3 w-3" />
-                  Private preview — raw mic blocked
+                  {translationEnabled
+                    ? "Private preview — raw mic blocked"
+                    : "Normal call — direct voice enabled"}
                 </Badge>
               </div>
 
@@ -338,7 +347,9 @@ export function PreJoinPage() {
             <CardHeader className="pb-4">
               <CardTitle className="font-display text-2xl">Ready to join?</CardTitle>
               <CardDescription>
-                Enter your display name and pick your speaking language direction.
+                {translationEnabled
+                  ? "Enter your display name and pick your speaking language direction."
+                  : "Enter your display name to join this Normal Call with direct natural voice."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -355,50 +366,62 @@ export function PreJoinPage() {
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <Languages className="h-3.5 w-3.5 text-primary" />
-                    Translation direction
-                  </label>
-                  <select
-                    value={direction}
-                    onChange={(e) => setDirection(e.target.value as SpeakerDirection)}
-                    className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    <optgroup label="Speak Indian Language → Other hears English">
-                      <option value="tanglish->en">Tanglish → English</option>
-                      <option value="ta->en">Tamil (தமிழ்) → English</option>
-                      <option value="hi->en">Hindi (हिन्दी) → English</option>
-                      <option value="te->en">Telugu (తెలుగు) → English</option>
-                      <option value="ml->en">Malayalam (മലയാളം) → English</option>
-                      <option value="kn->en">Kannada (ಕನ್ನಡ) → English</option>
-                    </optgroup>
-                    <optgroup label="Speak English → Other hears Indian Language">
-                      <option value="en->ta">English → Tamil (தமிழ்)</option>
-                      <option value="en->hi">English → Hindi (हिन्दी)</option>
-                      <option value="en->te">English → Telugu (తెలుగు)</option>
-                      <option value="en->ml">English → Malayalam (മലയാളം)</option>
-                      <option value="en->kn">English → Kannada (ಕನ್ನಡ)</option>
-                    </optgroup>
-                  </select>
+                {translationEnabled ? (
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Languages className="h-3.5 w-3.5 text-primary" />
+                      Translation direction
+                    </label>
+                    <select
+                      value={direction}
+                      onChange={(e) => setDirection(e.target.value as SpeakerDirection)}
+                      className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      <optgroup label="Speak Indian Language → Other hears English">
+                        <option value="tanglish->en">Tanglish → English</option>
+                        <option value="ta->en">Tamil (தமிழ்) → English</option>
+                        <option value="hi->en">Hindi (हिन्दी) → English</option>
+                        <option value="te->en">Telugu (తెలుగు) → English</option>
+                        <option value="ml->en">Malayalam (മലയാളം) → English</option>
+                        <option value="kn->en">Kannada (ಕನ್ನಡ) → English</option>
+                      </optgroup>
+                      <optgroup label="Speak English → Other hears Indian Language">
+                        <option value="en->ta">English → Tamil (தமிழ்)</option>
+                        <option value="en->hi">English → Hindi (हिन्दी)</option>
+                        <option value="en->te">English → Telugu (తెలుగు)</option>
+                        <option value="en->ml">English → Malayalam (മലയാളം)</option>
+                        <option value="en->kn">English → Kannada (ಕನ್ನಡ)</option>
+                      </optgroup>
+                    </select>
 
-                  {/* Live direction preview pill */}
-                  <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs">
-                    <div>
-                      <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                        You speak
-                      </span>
-                      <span className="font-semibold text-foreground">{languageLabel(inLang)}</span>
-                    </div>
-                    <ArrowRight className="h-4 w-4 text-primary" />
-                    <div className="text-right">
-                      <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                        They hear (AI)
-                      </span>
-                      <span className="font-semibold text-primary">{languageLabel(outLang)}</span>
+                    {/* Live direction preview pill */}
+                    <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                          You speak
+                        </span>
+                        <span className="font-semibold text-foreground">{languageLabel(inLang)}</span>
+                      </div>
+                      <ArrowRight className="h-4 w-4 text-primary" />
+                      <div className="text-right">
+                        <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                          They hear (AI)
+                        </span>
+                        <span className="font-semibold text-primary">{languageLabel(outLang)}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3.5 text-xs">
+                    <Volume2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div>
+                      <p className="font-semibold text-foreground">Normal Call Mode</p>
+                      <p className="mt-0.5 text-muted-foreground">
+                        AI translation is off. Both participants will hear each other&apos;s natural voice directly.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {meetingError && (
                   <div className="flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">

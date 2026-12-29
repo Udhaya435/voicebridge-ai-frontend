@@ -269,21 +269,23 @@ const MeetingControlsBar = memo(function MeetingControlsBar({
           <Wifi className="h-3 w-3" />
           {connectionState}
         </Badge>
-        <select
-          value={`${inputLanguage}->${outputLanguage}`}
-          onChange={(e) => {
-            const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
-            onSwitchLanguage(i, o);
-          }}
-          className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Translation direction"
-        >
-          {DIRECTION_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        {translationEnabled && (
+          <select
+            value={`${inputLanguage}->${outputLanguage}`}
+            onChange={(e) => {
+              const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
+              onSwitchLanguage(i, o);
+            }}
+            className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+            aria-label="Translation direction"
+          >
+            {DIRECTION_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-secondary/50 p-1 sm:gap-2">
@@ -327,29 +329,33 @@ const MeetingControlsBar = memo(function MeetingControlsBar({
           {speakerMuted ? <VolumeX className="h-4 w-4 sm:h-5 sm:w-5" /> : <Volume2 className="h-4 w-4 sm:h-5 sm:w-5" />}
         </Button>
 
-        <Button
-          size="icon"
-          variant={captionsEnabled ? "default" : "secondary"}
-          className="h-10 w-10 rounded-full sm:h-11 sm:w-11"
-          onClick={() => setCaptionsEnabled(!captionsEnabled)}
-          title={captionsEnabled ? "Hide subtitles" : "Show subtitles"}
-        >
-          <Subtitles className="h-4 w-4 sm:h-5 sm:w-5" />
-        </Button>
+        {translationEnabled && (
+          <>
+            <Button
+              size="icon"
+              variant={captionsEnabled ? "default" : "secondary"}
+              className="h-10 w-10 rounded-full sm:h-11 sm:w-11"
+              onClick={() => setCaptionsEnabled(!captionsEnabled)}
+              title={captionsEnabled ? "Hide subtitles" : "Show subtitles"}
+            >
+              <Subtitles className="h-4 w-4 sm:h-5 sm:w-5" />
+            </Button>
 
-        <Button
-          size="icon"
-          variant={pushToTalkEnabled ? "default" : "secondary"}
-          className="hidden h-10 w-10 rounded-full md:inline-flex md:h-11 md:w-11"
-          onClick={() => setPushToTalkEnabled(!pushToTalkEnabled)}
-          title={
-            pushToTalkEnabled
-              ? "Push-to-Talk ON (hold Spacebar)"
-              : "Enable Push-to-Talk (hold Spacebar)"
-          }
-        >
-          <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
-        </Button>
+            <Button
+              size="icon"
+              variant={pushToTalkEnabled ? "default" : "secondary"}
+              className="hidden h-10 w-10 rounded-full md:inline-flex md:h-11 md:w-11"
+              onClick={() => setPushToTalkEnabled(!pushToTalkEnabled)}
+              title={
+                pushToTalkEnabled
+                  ? "Push-to-Talk ON (hold Spacebar)"
+                  : "Enable Push-to-Talk (hold Spacebar)"
+              }
+            >
+              <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
+            </Button>
+          </>
+        )}
 
         <Button
           variant="destructive"
@@ -361,26 +367,28 @@ const MeetingControlsBar = memo(function MeetingControlsBar({
         </Button>
       </div>
 
-      <div className="flex w-full items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground md:w-auto md:border-0 md:pt-0">
-        <select
-          value={`${inputLanguage}->${outputLanguage}`}
-          onChange={(e) => {
-            const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
-            onSwitchLanguage(i, o);
-          }}
-          className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs md:hidden"
-          aria-label="Translation direction mobile"
-        >
-          {DIRECTION_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-        <span className="hidden text-xs lg:inline">
-          Speaking <strong className="text-foreground">{languageLabel(inputLanguage)}</strong>
-        </span>
-      </div>
+      {translationEnabled && (
+        <div className="flex w-full items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground md:w-auto md:border-0 md:pt-0">
+          <select
+            value={`${inputLanguage}->${outputLanguage}`}
+            onChange={(e) => {
+              const [i, o] = e.target.value.split("->") as [SupportedLanguage, SupportedLanguage];
+              onSwitchLanguage(i, o);
+            }}
+            className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs md:hidden"
+            aria-label="Translation direction mobile"
+          >
+            {DIRECTION_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <span className="hidden text-xs lg:inline">
+            Speaking <strong className="text-foreground">{languageLabel(inputLanguage)}</strong>
+          </span>
+        </div>
+      )}
     </div>
   );
 });
@@ -551,17 +559,19 @@ export function MeetingRoomPage() {
           >
             <Gauge className="h-4 w-4" />
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="relative h-8 px-2 lg:hidden sm:h-9 sm:px-3"
-            onClick={() => setMobilePanelOpen((v) => !v)}
-            aria-label="Toggle live translation panel"
-          >
-            <MessageSquareText className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Live AI</span>
-            <MobileTranscriptBadge />
-          </Button>
+          {translationEnabled && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="relative h-8 px-2 lg:hidden sm:h-9 sm:px-3"
+              onClick={() => setMobilePanelOpen((v) => !v)}
+              aria-label="Toggle live translation panel"
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Live AI</span>
+              <MobileTranscriptBadge />
+            </Button>
+          )}
           <ThemeToggle />
         </div>
       </header>
