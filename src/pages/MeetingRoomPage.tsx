@@ -519,25 +519,26 @@ export function MeetingRoomPage() {
   return (
     <div className="flex h-[100dvh] flex-col bg-background text-foreground">
       {/* Top Studio Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-border/80 bg-card/85 px-2.5 backdrop-blur-md sm:gap-2 sm:px-4">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/85 px-2.5 backdrop-blur-md sm:px-4">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Logo compact className="sm:hidden" />
           <Logo className="hidden sm:flex" />
           <button
             type="button"
             onClick={handleCopyInvite}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary/50 px-2 py-1 font-mono text-[10px] font-medium transition-colors hover:bg-secondary sm:gap-1.5 sm:px-2.5 sm:text-[11px]"
-            title="Copy shareable invite link"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-secondary/50 px-2.5 font-mono text-[11px] font-medium transition-colors hover:bg-secondary"
+            title={`Copy invite link (${meeting.meeting_code})`}
+            aria-label="Copy invite link"
           >
             {copied ? (
               <>
-                <Check className="h-3 w-3 shrink-0 text-emerald-500" />
-                <span className="text-emerald-500">Copied</span>
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span className="hidden text-emerald-500 sm:inline">Copied</span>
               </>
             ) : (
               <>
-                <span>{meeting.meeting_code}</span>
-                <Copy className="hidden h-3 w-3 shrink-0 text-muted-foreground xs:inline sm:inline" />
+                <span className="hidden sm:inline">{meeting.meeting_code}</span>
+                <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               </>
             )}
           </button>
