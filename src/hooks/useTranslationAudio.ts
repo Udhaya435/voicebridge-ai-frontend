@@ -184,6 +184,17 @@ export function useTranslationAudio(params: {
       return;
     }
 
+    let done = false;
+    let safetyTimer: number | null = null;
+    const finishPlayback = () => {
+      if (done) return;
+      done = true;
+      if (safetyTimer) window.clearTimeout(safetyTimer);
+      isPlayingRef.current = false;
+      setIsPlayingTranslatedAudio(false);
+      playNextInQueue();
+    };
+
     // Attempt Web Audio API playback first (most reliable on Android Chrome & iOS Safari)
     const canUseWebAudio = !speakerDeviceIdRef.current; // Use HTMLAudio when explicit setSinkId speaker selected
     if (canUseWebAudio) {
@@ -193,7 +204,6 @@ export function useTranslationAudio(params: {
           try {
             await ctx.resume();
           } catch {
-            // Autoplay blocked — keep item queued and ask user for 1 tap
             playbackQueueRef.current.unshift(item);
             setAudioBlocked(true);
             return;
@@ -221,16 +231,23 @@ export function useTranslationAudio(params: {
         source.connect(ctx.destination);
         currentSourceRef.current = source;
 
+        // Hard safety timer so isPlayingRef can NEVER get stuck true on mobile browser quirks
+        const expectedMs = Math.max(
+          1500,
+          Math.ceil((audioBuffer.duration / Math.max(0.5, playbackRateRef.current)) * 1000) + 1200
+        );
+        safetyTimer = window.setTimeout(() => {
+          if (currentSourceRef.current === source) currentSourceRef.current = null;
+          finishPlayback();
+        }, expectedMs);
+
         source.onended = () => {
-          if (currentSourceRef.current === source) {
-            currentSourceRef.current = null;
-          }
-          isPlayingRef.current = false;
-          setIsPlayingTranslatedAudio(false);
-          playNextInQueue();
+          if (currentSourceRef.current === source) currentSourceRef.current = null;
+          finishPlayback();
         };
 
         source.start(0);
+        console.debug("[VoiceBridge Audio] Playing via WebAudio:", item.arrayBuffer.byteLength, "bytes");
         return;
       } catch (err) {
         console.debug("Web Audio decode/play fallback to HTMLAudio:", err);
@@ -242,6 +259,8 @@ export function useTranslationAudio(params: {
     const objectUrl = URL.createObjectURL(blob);
     const audio = new Audio(objectUrl);
     audio.volume = 1.0;
+    audio.muted = false;
+    audio.setAttribute("playsinline", "true");
     audio.playbackRate = playbackRateRef.current;
     currentAudioElRef.current = audio;
 
@@ -259,9 +278,7 @@ export function useTranslationAudio(params: {
     const cleanup = () => {
       URL.revokeObjectURL(objectUrl);
       if (currentAudioElRef.current === audio) currentAudioElRef.current = null;
-      isPlayingRef.current = false;
-      setIsPlayingTranslatedAudio(false);
-      playNextInQueue();
+      finishPlayback();
     };
 
     audio.onended = cleanup;
@@ -274,6 +291,8 @@ export function useTranslationAudio(params: {
       isPlayingRef.current = true;
       setAudioBlocked(false);
       setIsPlayingTranslatedAudio(true);
+      safetyTimer = window.setTimeout(cleanup, 20000);
+      console.debug("[VoiceBridge Audio] Playing via HTMLAudio:", item.arrayBuffer.byteLength, "bytes");
     } catch (err) {
       URL.revokeObjectURL(objectUrl);
       if (currentAudioElRef.current === audio) currentAudioElRef.current = null;
@@ -283,7 +302,7 @@ export function useTranslationAudio(params: {
         setAudioBlocked(true);
       } else {
         console.warn("Translated audio playback failed:", err);
-        cleanup();
+        finishPlayback();
       }
     }
   }, [ensurePlaybackContext, setAudioBlocked, setIsPlayingTranslatedAudio]);
@@ -634,5 +653,28 @@ export function useTranslationAudio(params: {
     }
   }, [microphoneEnabled, microphoneDeviceId, startMicCapture, stopMicCapture, flushUtterance]);
 
-  return { updateLanguages, flushUtterance, unlockAudio };
+  // Plays a short soft chime so user can verify phone/laptop speaker output in 1 tap
+  const playTestChime = useCallback(async () => {
+    try {
+      const ctx = ensurePlaybackContext();
+      if (ctx.state === "suspended") await ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+      osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.14); // E5
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+      setAudioBlocked(false);
+      showTransientNotice("Speaker test chime played! AI voice audio is unlocked.", 3000);
+    } catch {
+      setAudioBlocked(true);
+    }
+  }, [ensurePlaybackContext, setAudioBlocked, showTransientNotice]);
+
+  return { updateLanguages, flushUtterance, unlockAudio, playTestChime };
 }

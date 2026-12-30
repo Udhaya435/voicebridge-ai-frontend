@@ -33,7 +33,13 @@ function stageLabel(stage: ProcessingStage): string {
   }
 }
 
-export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
+export function LiveTranslationPanel({
+  onClose,
+  onTestSound,
+}: {
+  onClose?: () => void;
+  onTestSound?: () => void;
+}) {
   const {
     transcripts,
     processingStage,
@@ -253,7 +259,20 @@ export function LiveTranslationPanel({ onClose }: { onClose?: () => void }) {
       {/* Bottom Controls + Latency */}
       <div className="border-t border-border/80 bg-secondary/25 px-3.5 py-3 text-[11px] sm:px-4">
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          <span className="font-medium text-muted-foreground">AI voice speed</span>
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-muted-foreground">AI voice</span>
+            {onTestSound && (
+              <button
+                type="button"
+                onClick={onTestSound}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-secondary"
+                title="Play a test chime to confirm speaker output works"
+              >
+                <Volume2 className="h-2.5 w-2.5 text-primary" />
+                Test
+              </button>
+            )}
+          </div>
           <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
             {[0.8, 1.0, 1.25].map((rate) => (
               <button

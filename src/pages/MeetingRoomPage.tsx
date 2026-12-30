@@ -440,7 +440,7 @@ export function MeetingRoomPage() {
 
   const translationEnabled = meeting?.configuration?.translation_enabled ?? true;
 
-  const { updateLanguages, flushUtterance, unlockAudio } = useTranslationAudio({
+  const { updateLanguages, flushUtterance, unlockAudio, playTestChime } = useTranslationAudio({
     meetingId: translationEnabled ? meeting?.id : undefined,
     participantId: translationEnabled ? participant?.participant_id : undefined,
     microphoneEnabled: translationEnabled && micEnabled,
@@ -685,7 +685,7 @@ export function MeetingRoomPage() {
         {/* Desktop sidebar (AI Translation Mode only) */}
         {translationEnabled && (
           <div className="hidden lg:flex lg:h-full">
-            <LiveTranslationPanel />
+            <LiveTranslationPanel onTestSound={playTestChime} />
           </div>
         )}
 
@@ -693,7 +693,10 @@ export function MeetingRoomPage() {
         {translationEnabled && mobilePanelOpen && (
           <div className="fixed inset-0 z-40 flex justify-end bg-black/55 backdrop-blur-sm lg:hidden">
             <div className="h-full w-full max-w-sm p-2.5 sm:p-3">
-              <LiveTranslationPanel onClose={() => setMobilePanelOpen(false)} />
+              <LiveTranslationPanel
+                onClose={() => setMobilePanelOpen(false)}
+                onTestSound={playTestChime}
+              />
             </div>
           </div>
         )}
